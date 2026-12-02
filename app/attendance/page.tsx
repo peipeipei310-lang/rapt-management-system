@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { formatDateTime } from "@/lib/datetime";
+import { formatDateTime, localInputToIso } from "@/lib/datetime";
 import { fetchAdminIds, isAdminId } from "@/lib/admin";
 import {
   fetchKnownMembers,
@@ -135,7 +135,8 @@ export default function AttendancePage() {
     const { error } = await supabase.from("attendance_sessions").insert({
       title: formData.get("title"),
       password: formData.get("password"),
-      held_at: heldAt ? heldAt : null,
+      // datetime-local の文字列は東京の時刻として解釈し、ISO 文字列（UTC）で保存する（手順40）。
+      held_at: localInputToIso(heldAt as string | null),
       created_by_member_id: creatorId,
       created_by_member_name: creatorName,
     });

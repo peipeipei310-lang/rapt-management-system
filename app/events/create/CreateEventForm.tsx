@@ -7,6 +7,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "../../../lib/supabase";
+import { localInputToIso } from "../../../lib/datetime";
 import ColorPicker from "../ColorPicker";
 import RoleCandidatesEditor, {
   type RoleCandidate,
@@ -97,8 +98,10 @@ export default function CreateEventForm() {
     setIsSubmitting(true);
 
     const formData = new FormData(event.currentTarget);
-    const startAt = formData.get("start_at");
-    const endAt = formData.get("end_at");
+    // datetime-local の文字列はタイムゾーンを持たないため、東京の時刻として
+    // 解釈して ISO 文字列（UTC）に直してから保存する（手順40）。
+    const startAt = localInputToIso(formData.get("start_at") as string | null);
+    const endAt = localInputToIso(formData.get("end_at") as string | null);
     // 作成者：ログイン中ならその会員、未ログインなら下の入力欄の値を使う。
     // コピーの場合も、作成者は「コピーした人」になる（手順27の決まりどおり）。
     const creatorId = member ? member.id : formData.get("creator_member_id");

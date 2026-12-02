@@ -16,7 +16,7 @@
 // その時間枠の開始・終了を持つシフトとして保存されます。
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { formatDate, formatTime } from "@/lib/datetime";
+import { formatDate, formatTime, localInputToIso } from "@/lib/datetime";
 import { compareGradeDesc, gradeNameClass } from "@/lib/grade";
 import type { Participation, Shift } from "./ShiftsSection";
 
@@ -27,7 +27,13 @@ type Member = {
   grade?: number;
 };
 
-// 時間枠（縦の行）1つ分。start / end は ISO 文字列で持つ。
+// 時間枠（縦の行）1つ分。start / end は、常に「本当の瞬間を表す
+// ISO 文字列」で持つ（手順40）。
+// 入力欄の文字列（タイムゾーンを持たない壁時計の文字列）は、時間枠を
+// 作った瞬間に localInputToIso で ISO 文字列へ変換してからここへ入れる。
+// 既存シフトから組み立てる時間枠は、データベースにある ISO 文字列を
+// そのまま使う。つまり、この状態に入った後の値は二度と変換しないため、
+// 既存シフト由来の時間枠が二重に 9 時間ずれることはない。
 type Slot = {
   start: string;
   end: string;
@@ -179,15 +185,19 @@ export default function ShiftGridEditor({
   }
 
   // 開始〜終了を間隔で等分して、時間枠の一覧を作り直す。
+  // 入力欄の文字列は、この関数の中でだけ localInputToIso へ渡す。
+  // 変換後の ISO 文字列を時間枠の状態に入れるため、保存時はそのまま使える。
   function handleBuildSlots() {
     setMessage("");
-    if (!genStart || !genEnd) {
+    const startIso = localInputToIso(genStart);
+    const endIso = localInputToIso(genEnd);
+    if (!startIso || !endIso) {
       setMessage("時間枠の開始と終了を入力してください。");
       return;
     }
-    const startMs = new Date(genStart).getTime();
-    const endMs = new Date(genEnd).getTime();
-    if (Number.isNaN(startMs) || Number.isNaN(endMs) || startMs >= endMs) {
+    const startMs = msOf(startIso);
+    const endMs = msOf(endIso);
+    if (startMs >= endMs) {
       setMessage("時間枠の終了は、開始より後の時刻にしてください。");
       return;
     }
@@ -209,23 +219,27 @@ export default function ShiftGridEditor({
   }
 
   // 任意の開始・終了で、時間枠の行を1つ追加する。
+  // 時間枠を作る場合と同じく、入力欄の文字列はここで ISO 文字列へ
+  // 変換してから時間枠の状態へ入れる（手順40）。
   function handleAddSlot() {
     setMessage("");
-    if (!addStart || !addEnd) {
+    const startIso = localInputToIso(addStart);
+    const endIso = localInputToIso(addEnd);
+    if (!startIso || !endIso) {
       setMessage("追加する行の開始と終了を入力してください。");
       return;
     }
-    const startMs = new Date(addStart).getTime();
-    const endMs = new Date(addEnd).getTime();
-    if (Number.isNaN(startMs) || Number.isNaN(endMs) || startMs >= endMs) {
+    const startMs = msOf(startIso);
+    const endMs = msOf(endIso);
+    if (startMs >= endMs) {
       setMessage("追加する行の終了は、開始より後の時刻にしてください。");
       return;
     }
     const next = sortSlots([
       ...effectiveSlots,
       {
-        start: new Date(startMs).toISOString(),
-        end: new Date(endMs).toISOString(),
+        start: startIso,
+        end: endIso,
       },
     ]);
     // 同じ (開始, 終了) の行が重複しないようにする

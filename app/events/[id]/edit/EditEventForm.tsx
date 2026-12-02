@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { localInputToIso } from "@/lib/datetime";
 import ColorPicker from "../../ColorPicker";
 import RoleCandidatesEditor, {
   type RoleCandidate,
@@ -90,8 +91,9 @@ export default function EditEventForm() {
         title,
         description: description ? description : null,
         location: location ? location : null,
-        start_at: startAt,
-        end_at: endAt,
+        // 入力欄の文字列は東京の時刻として解釈し、ISO 文字列（UTC）で保存する（手順40）。
+        start_at: localInputToIso(startAt),
+        end_at: localInputToIso(endAt),
         color,
       })
       .eq("id", id);

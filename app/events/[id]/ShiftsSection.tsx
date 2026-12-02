@@ -10,6 +10,7 @@ import {
   formatTime,
   formatTimeRange,
   jstDayKey,
+  localInputToIso,
 } from "@/lib/datetime";
 import { gradeNameClass } from "@/lib/grade";
 import RoleField from "./RoleField";
@@ -222,8 +223,9 @@ export default function ShiftsSection({
     const { error } = await supabase.from("shifts").insert({
       event_id: eventId,
       role,
-      start_at: startAt,
-      end_at: endAt,
+      // datetime-local の文字列は東京の時刻として解釈し、ISO 文字列（UTC）で保存する（手順40）。
+      start_at: localInputToIso(startAt as string | null),
+      end_at: localInputToIso(endAt as string | null),
       member_id: assignee.member_id,
       member_name: assignee.member_name,
       member_grade: assignee.member_grade,
@@ -261,8 +263,9 @@ export default function ShiftsSection({
       .from("shifts")
       .update({
         role: formData.get("role"),
-        start_at: formData.get("start_at"),
-        end_at: formData.get("end_at"),
+        // 作成時と同じく、東京の時刻として解釈した ISO 文字列で保存する（手順40）。
+        start_at: localInputToIso(formData.get("start_at") as string | null),
+        end_at: localInputToIso(formData.get("end_at") as string | null),
         member_id: assignee.member_id,
         member_name: assignee.member_name,
         member_grade: assignee.member_grade,

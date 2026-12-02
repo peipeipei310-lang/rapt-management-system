@@ -5,7 +5,7 @@
    読み取って状態へ入れるのがこの処理の役割。そのためこのルールは無効化する。 */
 import { FormEvent, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { formatTimeRange } from "@/lib/datetime";
+import { formatTimeRange, localInputToIso } from "@/lib/datetime";
 import { gradeNameClass } from "@/lib/grade";
 import RoleField from "./RoleField";
 
@@ -122,8 +122,10 @@ export default function ParticipationSection({ eventId }: { eventId: number }) {
       // 回生（手順38）：ログイン中の会員が持っている回生を一緒に記録する。
       // 未ログイン（入力欄から登録）の場合は回生が無いので null（不明）。
       member_grade: member ? (member.grade ?? null) : null,
-      available_start: availableStart ? availableStart : null,
-      available_end: availableEnd ? availableEnd : null,
+      // datetime-local の文字列は東京の時刻として解釈し、ISO 文字列（UTC）で保存する。
+      // 空欄は localInputToIso が null を返すため、そのまま「未設定」になる（手順40）。
+      available_start: localInputToIso(availableStart as string | null),
+      available_end: localInputToIso(availableEnd as string | null),
       role: role ? role : null,
     });
 
@@ -159,8 +161,9 @@ export default function ParticipationSection({ eventId }: { eventId: number }) {
     const { error } = await supabase
       .from("participations")
       .update({
-        available_start: availableStart ? availableStart : null,
-        available_end: availableEnd ? availableEnd : null,
+        // 登録時と同じく、東京の時刻として解釈した ISO 文字列で保存する（手順40）。
+        available_start: localInputToIso(availableStart as string | null),
+        available_end: localInputToIso(availableEnd as string | null),
         role: role ? role : null,
       })
       .eq("id", participationId);
