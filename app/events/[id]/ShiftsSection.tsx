@@ -13,6 +13,7 @@ import {
 } from "@/lib/datetime";
 import { gradeNameClass } from "@/lib/grade";
 import RoleField from "./RoleField";
+import ShiftGridEditor from "./ShiftGridEditor";
 
 type Member = {
   id: string;
@@ -21,7 +22,7 @@ type Member = {
   grade?: number;
 };
 
-type Participation = {
+export type Participation = {
   id: number;
   member_id: string;
   member_name: string;
@@ -32,7 +33,7 @@ type Participation = {
   role: string | null;
 };
 
-type Shift = {
+export type Shift = {
   id: number;
   event_id: number;
   role: string;
@@ -98,7 +99,9 @@ export default function ShiftsSection({
   >([]);
   const roleCandidates = roleInfos.map((r) => r.name);
   // シフト一覧の見せ方（手順32）：「list」＝今までの一覧、「grid」＝表形式。
-  const [viewMode, setViewMode] = useState<"list" | "grid">("list");
+  // 手順39で「edit」＝表で編集（ShiftGridEditor）を追加した。
+  // 「edit」はシフトを作成・変更できる人（canManage）にだけ出す。
+  const [viewMode, setViewMode] = useState<"list" | "grid" | "edit">("list");
   const [message, setMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
@@ -569,7 +572,7 @@ export default function ShiftsSection({
       <h3 className="mt-6 text-lg font-semibold">
         シフト一覧（{shifts.length}件）
       </h3>
-      {shifts.length > 0 && (
+      {(shifts.length > 0 || canManage) && (
         <div className="mt-3 flex gap-2">
           <button
             type="button"
@@ -593,14 +596,40 @@ export default function ShiftsSection({
           >
             表
           </button>
+          {canManage && (
+            <button
+              type="button"
+              onClick={() => setViewMode("edit")}
+              className={
+                viewMode === "edit"
+                  ? "rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white"
+                  : "rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+              }
+            >
+              表で編集
+            </button>
+          )}
         </div>
       )}
-      {shifts.length === 0 ? (
+      {viewMode === "edit" && canManage ? (
+        <ShiftGridEditor
+          eventId={eventId}
+          eventStart={eventStart}
+          eventEnd={eventEnd}
+          shifts={shifts}
+          participations={participations}
+          roleCandidates={roleCandidates}
+          member={member}
+          onChanged={loadShifts}
+        />
+      ) : shifts.length === 0 ? (
         <p className="mt-2 text-sm text-gray-600">まだシフトはありません。</p>
       ) : viewMode === "grid" ? (
         <>
           <p className="mt-3 text-sm text-gray-600">
-            編集は一覧表示で行ってください。
+            {canManage
+              ? "編集は一覧表示か「表で編集」で行ってください。"
+              : "編集は一覧表示で行ってください。"}
           </p>
           <div className="mt-3 overflow-x-auto">
             <table className="w-full text-left text-sm">
