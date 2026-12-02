@@ -23,7 +23,7 @@ export default async function Home() {
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-8">
-      <h1 className="text-2xl font-bold md:text-3xl">サークル管理システム</h1>
+      <h1 className="text-2xl font-bold md:text-3xl">RAPT管理システム</h1>
 
       <UnansweredWarning />
 

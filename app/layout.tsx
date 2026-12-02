@@ -37,7 +37,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <header className="border-b border-gray-200 bg-white shadow-sm">
           <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
             <Link href="/" className="text-lg font-bold text-gray-900">
-              サークル管理システム
+              RAPT管理システム
             </Link>
             <nav className="flex flex-wrap items-center gap-1 text-sm">
               <Link href="/" className={navLinkClass}>
