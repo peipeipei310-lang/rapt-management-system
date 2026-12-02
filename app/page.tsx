@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 
 export const instant = false;
@@ -72,7 +73,11 @@ className="rounded-lg border p-4"
 
 <h3 className="text-lg font-bold">
 
+<Link href={`/events/${event.id}`} className="text-blue-600 underline">
+
 {event.title}
+
+</Link>
 
 </h3>
 
