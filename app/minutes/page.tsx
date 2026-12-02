@@ -7,6 +7,7 @@ import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { formatDate, formatDateTime } from "@/lib/datetime";
 
 type Minute = {
   id: number;
@@ -70,51 +71,64 @@ export default function MinutesPage() {
   }
 
   return (
-    <main className="mx-auto max-w-3xl p-8">
-      <h1 className="text-3xl font-bold">議事録</h1>
-      <p className="mt-4">会議の意見をメモするための議事録の一覧です。</p>
-      {message && <p className="mt-4 text-red-600">{message}</p>}
+    <main className="mx-auto w-full max-w-3xl px-4 py-8">
+      <h1 className="text-2xl font-bold md:text-3xl">議事録</h1>
+      <p className="mt-4 text-sm text-gray-600">
+        会議の意見をメモするための議事録の一覧です。
+      </p>
+      {message && (
+        <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {message}
+        </p>
+      )}
 
-      <h2 className="mt-8 text-xl font-semibold">議事録一覧</h2>
+      <h2 className="mt-8 text-lg font-semibold">議事録一覧</h2>
       {minutes.length === 0 ? (
-        <p className="mt-3">まだ議事録はありません。</p>
+        <p className="mt-3 text-sm text-gray-600">まだ議事録はありません。</p>
       ) : (
-        <ul className="mt-3 space-y-3">
+        <ul className="mt-4 space-y-3">
           {minutes.map((m) => (
-            <li key={m.id} className="rounded-lg border p-4">
+            <li
+              key={m.id}
+              className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm transition-shadow hover:shadow"
+            >
               <Link
                 href={`/minutes/${m.id}`}
-                className="text-lg font-bold text-blue-600 underline"
+                className="text-lg font-semibold text-blue-600 hover:underline"
               >
                 {m.title}
               </Link>
-              <p>会議の日付：{m.meeting_date ?? "未設定"}</p>
+              <p className="mt-1 text-sm text-gray-600">
+                会議の日付：{formatDate(m.meeting_date)}
+              </p>
               <p className="text-sm text-gray-600">
-                最終更新：{m.updated_at}
+                最終更新：{formatDateTime(m.updated_at)}
               </p>
             </li>
           ))}
         </ul>
       )}
 
-      <h2 className="mt-10 text-xl font-semibold">新しい議事録を作る</h2>
-      <form onSubmit={handleCreate} className="mt-4 space-y-3">
-        <div>
-          <label htmlFor="minute_title">タイトル</label>
-          <input id="minute_title" name="title" type="text" required />
-        </div>
-        <div>
-          <label htmlFor="minute_meeting_date">会議の日付</label>
-          <input id="minute_meeting_date" name="meeting_date" type="date" />
-        </div>
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className="rounded bg-blue-600 px-4 py-2 text-white"
-        >
-          {isSubmitting ? "作成中..." : "作成して編集する"}
-        </button>
-      </form>
+      <section className="mt-10 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+        <h2 className="text-lg font-semibold">新しい議事録を作る</h2>
+        <form onSubmit={handleCreate} className="mt-4 space-y-4">
+          <div>
+            <label htmlFor="minute_title" className="mb-1 block text-sm font-medium text-gray-700">
+              タイトル
+            </label>
+            <input id="minute_title" name="title" type="text" required className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200" />
+          </div>
+          <div>
+            <label htmlFor="minute_meeting_date" className="mb-1 block text-sm font-medium text-gray-700">
+              会議の日付
+            </label>
+            <input id="minute_meeting_date" name="meeting_date" type="date" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200" />
+          </div>
+          <button type="submit" disabled={isSubmitting} className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50">
+            {isSubmitting ? "作成中..." : "作成して編集する"}
+          </button>
+        </form>
+      </section>
     </main>
   );
 }

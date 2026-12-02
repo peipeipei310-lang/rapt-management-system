@@ -46,10 +46,20 @@ export default function CalendarPage() {
       setCalendarEvents(
         (events ?? []).map((event) => {
           const joined = joinedEventIds.has(event.id as number);
-          const color = joined ? "#16a34a" : "#2563eb";
+          // 色の決め方（手順31）：イベント作成時に選んだ色があればそれを
+          // 優先する。色の指定が無いイベントは、これまでどおり
+          // 参加済み＝緑（#16a34a）、その他＝青（#2563eb）。
+          // 選んだ色があるイベントに参加済みの場合は、色では区別できない
+          // ので、タイトルの先頭に「✓ 」を付けて参加済みが分かるようにする。
+          const customColor = (event.color as string | null) ?? null;
+          const color = customColor ?? (joined ? "#16a34a" : "#2563eb");
+          const title =
+            joined && customColor
+              ? `✓ ${event.title as string}`
+              : (event.title as string);
           return {
             id: String(event.id),
-            title: event.title as string,
+            title,
             start: (event.start_at as string) ?? undefined,
             end: (event.end_at as string) ?? undefined,
             backgroundColor: color,
@@ -66,23 +76,20 @@ export default function CalendarPage() {
   }
 
   return (
-    <main className="mx-auto max-w-5xl p-8">
-      <h1 className="text-3xl font-bold">カレンダー</h1>
+    <main className="mx-auto w-full max-w-5xl px-4 py-8">
+      <h1 className="text-2xl font-bold md:text-3xl">カレンダー</h1>
 
-      <div className="mt-4 space-y-1">
-        <p>
-          <span className="mr-2 inline-block h-3 w-3 rounded-sm bg-[#2563eb]" />
-          青＝すべてのイベント
+      <p className="mt-4 text-sm text-gray-600">
+        色はイベント作成時に選んだ色（未設定の場合は参加済み=緑、その他=青）。✓は参加済みの印
+      </p>
+
+      {message && (
+        <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {message}
         </p>
-        <p>
-          <span className="mr-2 inline-block h-3 w-3 rounded-sm bg-[#16a34a]" />
-          緑＝自分が参加するイベント
-        </p>
-      </div>
+      )}
 
-      {message && <p className="mt-4 text-red-600">{message}</p>}
-
-      <div className="mt-6">
+      <div className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
         <FullCalendar
           plugins={[dayGridPlugin, interactionPlugin]}
           initialView="dayGridMonth"

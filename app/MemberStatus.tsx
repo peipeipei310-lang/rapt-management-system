@@ -41,8 +41,8 @@ export default function MemberStatus() {
 
   if (!member) {
     return (
-      <p>
-        <Link href="/login" className="text-blue-600 underline">
+      <p className="text-sm">
+        <Link href="/login" className="text-blue-600 hover:underline">
           ログイン（名前を登録）
         </Link>
       </p>
@@ -50,14 +50,14 @@ export default function MemberStatus() {
   }
 
   return (
-    <div className="flex items-center gap-4">
-      <p>
+    <div className="flex items-center gap-3 text-sm">
+      <p className="text-gray-700">
         ログイン中：{member.name}（会員ID：{member.id}）
       </p>
       <button
         type="button"
         onClick={handleLogout}
-        className="rounded border px-3 py-1"
+        className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
       >
         ログアウト
       </button>

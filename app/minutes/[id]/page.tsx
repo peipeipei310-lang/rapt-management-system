@@ -9,9 +9,9 @@ export default function MinuteEditorPage() {
   return (
     <Suspense
       fallback={
-        <main className="mx-auto max-w-3xl p-8">
-          <h1 className="text-2xl font-bold">議事録エディタ</h1>
-          <p className="mt-4">読み込み中...</p>
+        <main className="mx-auto w-full max-w-3xl px-4 py-8">
+          <h1 className="text-2xl font-bold md:text-3xl">議事録エディタ</h1>
+          <p className="mt-4 text-gray-600">読み込み中...</p>
         </main>
       }
     >

@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 
-// 詳細ページに置く「編集リンク」と「削除ボタン」の小さな部品。
+// 詳細ページに置く「編集リンク」「コピーして新規作成リンク（手順33）」と
+// 「削除ボタン」の小さな部品。
 // 詳細ページ本体はサーバー側で動く部品のため、ボタンへの反応が必要な
 // この部分だけをクライアント部品として切り出している。
 export default function EventActions({ eventId }: { eventId: number }) {
@@ -34,22 +35,32 @@ export default function EventActions({ eventId }: { eventId: number }) {
   }
 
   return (
-    <div className="mt-6 flex items-center gap-4">
+    <div className="mt-6 flex flex-wrap items-center gap-3">
       <Link
         href={`/events/${eventId}/edit`}
-        className="rounded border px-3 py-1 text-blue-600 underline"
+        className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
       >
         編集
+      </Link>
+      <Link
+        href={`/events/create?copyFrom=${eventId}`}
+        className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+      >
+        コピーして新規作成
       </Link>
       <button
         type="button"
         onClick={handleDelete}
         disabled={isDeleting}
-        className="rounded border border-red-600 px-3 py-1 text-red-600"
+        className="rounded-lg bg-red-600 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
       >
         {isDeleting ? "削除中..." : "削除"}
       </button>
-      {message && <p className="text-red-600">{message}</p>}
+      {message && (
+        <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          {message}
+        </p>
+      )}
     </div>
   );
 }

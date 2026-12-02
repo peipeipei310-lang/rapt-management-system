@@ -67,19 +67,19 @@ export default function UnansweredWarning() {
   }
 
   return (
-    <section className="mt-6 rounded-lg border-2 border-amber-500 bg-amber-50 p-4">
+    <section className="mt-6 rounded-xl border border-amber-300 bg-amber-50 p-4 shadow-sm">
       <h2 className="font-bold text-amber-800">
         ⚠ 未回答のイベントが {unanswered.length} 件あります
       </h2>
       <p className="mt-1 text-sm text-amber-800">
         {member.name}さんがまだ参加登録（回答）をしていないイベントです。タイトルを押すと詳細ページで回答できます。
       </p>
-      <ul className="mt-2 list-inside list-disc">
+      <ul className="mt-2 list-inside list-disc space-y-1">
         {unanswered.map((event) => (
           <li key={event.id}>
             <Link
               href={`/events/${event.id}`}
-              className="font-semibold text-blue-700 underline"
+              className="font-semibold text-blue-700 hover:underline"
             >
               {event.title}
             </Link>

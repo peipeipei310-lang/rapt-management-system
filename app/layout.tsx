@@ -19,6 +19,10 @@ export const metadata: Metadata = {
   description: "サークル会員向けのイベント・シフト管理アプリ",
 };
 
+// ナビゲーションのリンク1つ分の見た目（全リンク共通）
+const navLinkClass =
+  "rounded-lg px-3 py-2 text-gray-700 hover:bg-gray-100 hover:text-gray-900";
+
 // すべてのページに共通の骨組み（ヘッダー付き）。
 // ヘッダーにはアプリ名と各ページへのリンク（ナビゲーション）、
 // そしてログイン状態（MemberStatus）を表示する。
@@ -29,35 +33,35 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="ja"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">
-        <header className="border-b">
-          <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-x-4 gap-y-2 p-4">
-            <Link href="/" className="text-lg font-bold">
+      <body className="flex min-h-full flex-col bg-gray-50 text-gray-900">
+        <header className="border-b border-gray-200 bg-white shadow-sm">
+          <div className="mx-auto flex w-full max-w-3xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+            <Link href="/" className="text-lg font-bold text-gray-900">
               サークル管理システム
             </Link>
-            <nav className="flex flex-wrap gap-3 text-sm">
-              <Link href="/" className="text-blue-600 underline">
+            <nav className="flex flex-wrap items-center gap-1 text-sm">
+              <Link href="/" className={navLinkClass}>
                 イベント一覧
               </Link>
-              <Link href="/calendar" className="text-blue-600 underline">
+              <Link href="/calendar" className={navLinkClass}>
                 カレンダー
               </Link>
-              <Link href="/events/create" className="text-blue-600 underline">
+              <Link href="/events/create" className={navLinkClass}>
                 イベント作成
               </Link>
-              <Link href="/attendance" className="text-blue-600 underline">
+              <Link href="/attendance" className={navLinkClass}>
                 出席管理
               </Link>
-              <Link href="/minutes" className="text-blue-600 underline">
+              <Link href="/minutes" className={navLinkClass}>
                 議事録
               </Link>
-              <Link href="/admin" className="text-blue-600 underline">
+              <Link href="/admin" className={navLinkClass}>
                 管理者
               </Link>
             </nav>
-          </div>
-          <div className="mx-auto max-w-3xl px-4 pb-3">
-            <MemberStatus />
+            <div className="ml-auto">
+              <MemberStatus />
+            </div>
           </div>
         </header>
         {children}

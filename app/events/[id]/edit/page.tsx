@@ -9,9 +9,9 @@ export default function EditEventPage() {
   return (
     <Suspense
       fallback={
-        <main className="mx-auto max-w-3xl p-8">
-          <h1 className="text-2xl font-bold">イベント編集</h1>
-          <p className="mt-4">読み込み中...</p>
+        <main className="mx-auto w-full max-w-3xl px-4 py-8">
+          <h1 className="text-2xl font-bold md:text-3xl">イベント編集</h1>
+          <p className="mt-4 text-gray-600">読み込み中...</p>
         </main>
       }
     >

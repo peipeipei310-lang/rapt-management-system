@@ -5,6 +5,8 @@
    読み取って状態へ入れるのがこの処理の役割。そのためこのルールは無効化する。 */
 import { FormEvent, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { formatTimeRange } from "@/lib/datetime";
+import RoleField from "./RoleField";
 
 type Member = {
   id: string;
@@ -22,6 +24,17 @@ type Participation = {
   created_at: string;
 };
 
+// 入力欄・ラベル・ボタンの見た目（この部品共通）
+const inputClass =
+  "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200";
+const labelClass = "mb-1 block text-sm font-medium text-gray-700";
+const primaryButtonClass =
+  "rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50";
+const smallPrimaryButtonClass =
+  "rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:opacity-50";
+const smallSecondaryButtonClass =
+  "rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50";
+
 // 保存されている日時を datetime-local 入力欄の形に変換する
 function toDatetimeLocal(value: string | null): string {
   if (!value) return "";
@@ -34,10 +47,27 @@ function toDatetimeLocal(value: string | null): string {
 export default function ParticipationSection({ eventId }: { eventId: number }) {
   const [member, setMember] = useState<Member | null>(null);
   const [participations, setParticipations] = useState<Participation[]>([]);
+  // このイベントに登録されている役割の候補（手順30）。空なら自由入力のまま。
+  const [roleCandidates, setRoleCandidates] = useState<string[]>([]);
   const [message, setMessage] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   // 参加内容を編集中の行の id（編集中でないときは null）
   const [editingId, setEditingId] = useState<number | null>(null);
+
+  // 役割の候補を読み込む。event_roles テーブルが無い（phase4.sql 未実行）
+  // 環境ではエラーになるが、その場合は候補なし（自由入力）として扱う。
+  async function loadRoleCandidates() {
+    const { data, error } = await supabase
+      .from("event_roles")
+      .select("name")
+      .eq("event_id", eventId)
+      .order("sort_order", { ascending: true });
+    if (error) {
+      setRoleCandidates([]);
+      return;
+    }
+    setRoleCandidates((data ?? []).map((r) => r.name as string));
+  }
 
   async function loadParticipations() {
     const { data, error } = await supabase
@@ -63,6 +93,7 @@ export default function ParticipationSection({ eventId }: { eventId: number }) {
       }
     }
     loadParticipations();
+    loadRoleCandidates();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventId]);
 
@@ -150,68 +181,124 @@ export default function ParticipationSection({ eventId }: { eventId: number }) {
     await loadParticipations();
   }
 
-  return (
-    <section className="mt-10">
-      <h2 className="text-xl font-semibold">参加登録・参加者一覧</h2>
+  // メッセージの見た目：失敗・注意の文は赤、成功の文は緑の箱で出す
+  // （文そのものは変えず、表示の色だけを文面から振り分けている）
+  const isNoticeMessage =
+    message.includes("失敗") || message.includes("すでに");
+  const messageClass = isNoticeMessage
+    ? "rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+    : "rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700";
 
-      <form onSubmit={handleSubmit} className="mt-4 space-y-3">
+  return (
+    <section className="mt-10 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+      <h2 className="text-lg font-semibold">参加登録・参加者一覧</h2>
+
+      <form onSubmit={handleSubmit} className="mt-4 space-y-4">
         {member ? (
-          <p>
+          <p className="text-sm text-gray-700">
             参加者：{member.name}（会員ID：{member.id}）
           </p>
         ) : (
           <>
             <div>
-              <label htmlFor="member_id">会員ID</label>
-              <input id="member_id" name="member_id" type="text" required />
+              <label htmlFor="member_id" className={labelClass}>
+                会員ID
+              </label>
+              <input
+                id="member_id"
+                name="member_id"
+                type="text"
+                required
+                className={inputClass}
+              />
             </div>
             <div>
-              <label htmlFor="member_name">名前</label>
-              <input id="member_name" name="member_name" type="text" required />
+              <label htmlFor="member_name" className={labelClass}>
+                名前
+              </label>
+              <input
+                id="member_name"
+                name="member_name"
+                type="text"
+                required
+                className={inputClass}
+              />
             </div>
           </>
         )}
         <div>
-          <label htmlFor="available_start">参加可能日時（開始）</label>
+          <label htmlFor="available_start" className={labelClass}>
+            参加可能日時（開始）
+          </label>
           <input
             id="available_start"
             name="available_start"
             type="datetime-local"
+            className={inputClass}
           />
         </div>
         <div>
-          <label htmlFor="available_end">参加可能日時（終了）</label>
-          <input id="available_end" name="available_end" type="datetime-local" />
+          <label htmlFor="available_end" className={labelClass}>
+            参加可能日時（終了）
+          </label>
+          <input
+            id="available_end"
+            name="available_end"
+            type="datetime-local"
+            className={inputClass}
+          />
         </div>
-        <div>
-          <label htmlFor="role">希望する役割</label>
-          <input id="role" name="role" type="text" />
-        </div>
-        <button type="submit" disabled={isSubmitting}>
+        {roleCandidates.length > 0 ? (
+          <RoleField
+            candidates={roleCandidates}
+            idPrefix="role"
+            label="希望する役割"
+          />
+        ) : (
+          <div>
+            <label htmlFor="role" className={labelClass}>
+              希望する役割
+            </label>
+            <input id="role" name="role" type="text" className={inputClass} />
+          </div>
+        )}
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className={primaryButtonClass}
+        >
           {isSubmitting ? "登録中..." : "参加登録する"}
         </button>
-        {message && <p>{message}</p>}
+        {message && <p className={messageClass}>{message}</p>}
       </form>
 
       <h3 className="mt-8 text-lg font-semibold">
         参加者一覧（{participations.length}人）
       </h3>
       {participations.length === 0 ? (
-        <p className="mt-2">まだ参加登録はありません。</p>
+        <p className="mt-2 text-sm text-gray-600">
+          まだ参加登録はありません。
+        </p>
       ) : (
-        <ul className="mt-2 space-y-3">
+        <ul className="mt-3 space-y-3">
           {participations.map((p) => (
-            <li key={p.id} className="rounded-lg border p-4">
-              <p className="font-bold">
+            <li
+              key={p.id}
+              className="rounded-xl border border-gray-200 bg-gray-50 p-4"
+            >
+              <p className="font-semibold">
                 {p.member_name}（会員ID：{p.member_id}）
               </p>
               {member && p.member_id === member.id && editingId === p.id ? (
                 <form
                   onSubmit={(e) => handleEditSubmit(p.id, e)}
-                  className="mt-3 space-y-3"
+                  className="mt-3 space-y-4"
                 >
                   <div>
-                    <label htmlFor={`edit_available_start_${p.id}`}>
+                    <label
+                      htmlFor={`edit_available_start_${p.id}`}
+                      className={labelClass}
+                    >
                       参加可能日時（開始）
                     </label>
                     <input
@@ -219,10 +306,14 @@ export default function ParticipationSection({ eventId }: { eventId: number }) {
                       name="available_start"
                       type="datetime-local"
                       defaultValue={toDatetimeLocal(p.available_start)}
+                      className={inputClass}
                     />
                   </div>
                   <div>
-                    <label htmlFor={`edit_available_end_${p.id}`}>
+                    <label
+                      htmlFor={`edit_available_end_${p.id}`}
+                      className={labelClass}
+                    >
                       参加可能日時（終了）
                     </label>
                     <input
@@ -230,28 +321,38 @@ export default function ParticipationSection({ eventId }: { eventId: number }) {
                       name="available_end"
                       type="datetime-local"
                       defaultValue={toDatetimeLocal(p.available_end)}
+                      className={inputClass}
                     />
                   </div>
-                  <div>
-                    <label htmlFor={`edit_role_${p.id}`}>希望する役割</label>
-                    <input
-                      id={`edit_role_${p.id}`}
-                      name="role"
-                      type="text"
-                      defaultValue={p.role ?? ""}
+                  {roleCandidates.length > 0 ? (
+                    <RoleField
+                      candidates={roleCandidates}
+                      defaultValue={p.role}
+                      idPrefix={`edit_role_${p.id}`}
+                      label="希望する役割"
                     />
-                  </div>
-                  <div className="flex gap-3">
-                    <button
-                      type="submit"
-                      className="rounded bg-blue-600 px-3 py-1 text-white"
-                    >
+                  ) : (
+                    <div>
+                      <label htmlFor={`edit_role_${p.id}`} className={labelClass}>
+                        希望する役割
+                      </label>
+                      <input
+                        id={`edit_role_${p.id}`}
+                        name="role"
+                        type="text"
+                        defaultValue={p.role ?? ""}
+                        className={inputClass}
+                      />
+                    </div>
+                  )}
+                  <div className="flex gap-2">
+                    <button type="submit" className={smallPrimaryButtonClass}>
                       保存
                     </button>
                     <button
                       type="button"
                       onClick={() => setEditingId(null)}
-                      className="rounded border px-3 py-1"
+                      className={smallSecondaryButtonClass}
                     >
                       キャンセル
                     </button>
@@ -259,24 +360,26 @@ export default function ParticipationSection({ eventId }: { eventId: number }) {
                 </form>
               ) : (
                 <>
-                  <p>
-                    参加可能時間：{p.available_start ?? "未設定"} 〜{" "}
-                    {p.available_end ?? "未設定"}
+                  <p className="mt-1 text-sm text-gray-600">
+                    参加可能時間：
+                    {formatTimeRange(p.available_start, p.available_end)}
                   </p>
-                  <p>希望する役割：{p.role ?? "未設定"}</p>
+                  <p className="text-sm text-gray-600">
+                    希望する役割：{p.role ?? "未設定"}
+                  </p>
                   {member && p.member_id === member.id && (
-                    <div className="mt-2 flex gap-3">
+                    <div className="mt-3 flex gap-2">
                       <button
                         type="button"
                         onClick={() => setEditingId(p.id)}
-                        className="rounded border px-3 py-1"
+                        className={smallSecondaryButtonClass}
                       >
                         編集
                       </button>
                       <button
                         type="button"
                         onClick={() => handleCancel(p.id)}
-                        className="rounded border px-3 py-1"
+                        className={smallSecondaryButtonClass}
                       >
                         参加を取り消す
                       </button>
