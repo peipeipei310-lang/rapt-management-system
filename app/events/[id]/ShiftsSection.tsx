@@ -11,17 +11,22 @@ import {
   formatTimeRange,
   jstDayKey,
 } from "@/lib/datetime";
+import { gradeNameClass } from "@/lib/grade";
 import RoleField from "./RoleField";
 
 type Member = {
   id: string;
   name: string;
+  // 回生（手順38）。手順38より前にログインしたままの会員には無いので任意。
+  grade?: number;
 };
 
 type Participation = {
   id: number;
   member_id: string;
   member_name: string;
+  // 回生（手順38）。phase7.sql 実行前の行には項目自体が無いので任意。
+  member_grade?: number | null;
   available_start: string | null;
   available_end: string | null;
   role: string | null;
@@ -35,6 +40,9 @@ type Shift = {
   end_at: string;
   member_id: string | null;
   member_name: string | null;
+  // 担当者の回生（手順38）。担当者が参加登録から選ばれたときに、
+  // その参加登録の回生を写して記録する。未定・手入力では null（不明）。
+  member_grade?: number | null;
   status: string;
   created_at: string;
 };
@@ -169,18 +177,24 @@ export default function ShiftsSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [eventId]);
 
-  // 担当者の select で選ばれた値から、会員IDと名前の組を取り出す。
+  // 担当者の select で選ばれた値から、会員IDと名前と回生の組を取り出す。
   // 値の形は "会員ID" だけでは名前が分からないため、
-  // 「会員ID」そのものを値にして、選択肢の一覧から名前を引く。
+  // 「会員ID」そのものを値にして、選択肢の一覧から名前と回生を引く。
+  // 回生（手順38）は、参加登録に記録されていたものをそのまま写す。
   function memberFromSelect(value: string): {
     member_id: string | null;
     member_name: string | null;
+    member_grade: number | null;
   } {
-    if (!value) return { member_id: null, member_name: null };
+    if (!value) return { member_id: null, member_name: null, member_grade: null };
     const p = participations.find((x) => x.member_id === value);
     return p
-      ? { member_id: p.member_id, member_name: p.member_name }
-      : { member_id: null, member_name: null };
+      ? {
+          member_id: p.member_id,
+          member_name: p.member_name,
+          member_grade: p.member_grade ?? null,
+        }
+      : { member_id: null, member_name: null, member_grade: null };
   }
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
@@ -209,6 +223,7 @@ export default function ShiftsSection({
       end_at: endAt,
       member_id: assignee.member_id,
       member_name: assignee.member_name,
+      member_grade: assignee.member_grade,
       status: "confirmed",
     });
 
@@ -247,6 +262,7 @@ export default function ShiftsSection({
         end_at: formData.get("end_at"),
         member_id: assignee.member_id,
         member_name: assignee.member_name,
+        member_grade: assignee.member_grade,
       })
       .eq("id", shiftId);
 
@@ -304,6 +320,7 @@ export default function ShiftsSection({
       end_at: string;
       member_id: string;
       member_name: string;
+      member_grade: number | null;
       status: string;
     }[] = [];
 
@@ -335,6 +352,8 @@ export default function ShiftsSection({
         end_at: new Date(endMs).toISOString(),
         member_id: p.member_id,
         member_name: p.member_name,
+        // 回生（手順38）：もとになった参加登録の回生をそのまま写す
+        member_grade: p.member_grade ?? null,
         status: "draft",
       });
     }
@@ -370,8 +389,9 @@ export default function ShiftsSection({
       >
         <option value="">未定</option>
         {participations.map((p) => (
+          // 選択肢には名前だけを出す（他人の会員IDは表示しない。手順38）
           <option key={p.id} value={p.member_id}>
-            {p.member_name}（会員ID：{p.member_id}）
+            {p.member_name}
           </option>
         ))}
       </select>
@@ -625,7 +645,9 @@ export default function ShiftsSection({
                           ) : (
                             cellShifts.map((s) => (
                               <div key={s.id}>
-                                {s.member_name ?? "未定"}
+                                <span className={gradeNameClass(s.member_grade)}>
+                                  {s.member_name ?? "未定"}
+                                </span>
                                 {s.status === "draft" && (
                                   <span className="text-amber-600">
                                     （下書き）
@@ -727,7 +749,10 @@ export default function ShiftsSection({
                     時間：{formatTimeRange(s.start_at, s.end_at)}
                   </p>
                   <p className="text-sm text-gray-600">
-                    担当者：{s.member_name ?? "未定"}
+                    担当者：
+                    <span className={gradeNameClass(s.member_grade)}>
+                      {s.member_name ?? "未定"}
+                    </span>
                   </p>
                   {canManage && (
                     <div className="mt-3 flex flex-wrap gap-2">

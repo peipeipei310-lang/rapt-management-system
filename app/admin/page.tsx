@@ -1,15 +1,42 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { formatDateTime, formatTimeRange } from "@/lib/datetime";
-import { fetchKnownMembers, unansweredMembers } from "@/lib/members";
+import {
+  fetchKnownMembers,
+  unansweredMembers,
+  type KnownMember,
+} from "@/lib/members";
+import { fetchAdminIds, isAdminId } from "@/lib/admin";
+import { gradeNameClass } from "@/lib/grade";
 
-export const instant = false;
+type Member = {
+  id: string;
+  name: string;
+};
+
+type AdminRow = {
+  member_id: string;
+  member_name: string | null;
+  created_at: string;
+};
+
+type EventRow = {
+  id: number;
+  title: string;
+  start_at: string | null;
+  end_at: string | null;
+};
 
 type ParticipationRow = {
   id: number;
   event_id: number;
   member_id: string;
   member_name: string;
+  // 回生（手順38）。phase7.sql 実行前の行には項目自体が無いので任意。
+  member_grade?: number | null;
   available_start: string | null;
   available_end: string | null;
   role: string | null;
@@ -24,190 +51,489 @@ type ShiftRow = {
   end_at: string;
   member_id: string | null;
   member_name: string | null;
+  // 担当者の回生（手順38）。phase7.sql 実行前の行には項目自体が無いので任意。
+  member_grade?: number | null;
   status: string;
   created_at: string;
 };
 
-export default async function AdminPage() {
-  const { data: events, error: eventsError } = await supabase
-    .from("events")
-    .select("*")
-    .order("start_at", { ascending: true });
+// このページの開き方の状態：
+//   loading    … ログイン状態と管理者かどうかを確認中
+//   no-member  … 未ログイン（誰でも中身は見せない）
+//   not-admin  … ログイン中だが管理者ではない（中身は見せない）
+//   admin      … 管理者（今までどおり全部見せる＋管理者の管理）
+type Gate = "loading" | "no-member" | "not-admin" | "admin";
 
-  if (eventsError) {
+// 管理者ページ（手順37でクライアント部品に変更）。
+// 以前はサーバー側で動く部品で、誰でも閲覧できる注意書きを出していた。
+// 今回の変更で「ログインした管理者だけが見られる」ページにする。
+// 簡易ログインの情報はブラウザの localStorage にしか無いため、
+// サーバー側では「誰が開いたか」を知ることができない。だから、この
+// ページはブラウザ側で動く部品に作り替えて、最初に localStorage の
+// 会員と admins テーブルを照合し、管理者でなければイベント等の
+// データ自体を読み込まない（＝見せない）ようにしている。
+// なお、これは画面側の制限で、データベース側はこれまでどおり
+// 誰でも読み書きできる設定のまま（簡易ログインは本人確認ではないため）。
+export default function AdminPage() {
+  const [gate, setGate] = useState<Gate>("loading");
+  // ログイン中の会員（localStorage から読み取る。未ログインなら null）
+  const [member, setMember] = useState<Member | null>(null);
+  // 管理者の行の一覧（「管理者の管理」用）
+  const [admins, setAdmins] = useState<AdminRow[]>([]);
+  const [adminMessage, setAdminMessage] = useState("");
+  const [isAddingAdmin, setIsAddingAdmin] = useState(false);
+  // イベント・参加者・シフト・会員全体（管理者のときだけ読み込む）
+  const [events, setEvents] = useState<EventRow[]>([]);
+  const [participations, setParticipations] = useState<ParticipationRow[]>([]);
+  const [shifts, setShifts] = useState<ShiftRow[]>([]);
+  const [universe, setUniverse] = useState<KnownMember[]>([]);
+  const [loadError, setLoadError] = useState("");
+  const [participationsError, setParticipationsError] = useState("");
+  const [shiftsError, setShiftsError] = useState("");
+  const [isDataLoading, setIsDataLoading] = useState(true);
+
+  async function loadAdmins() {
+    const { data, error } = await supabase
+      .from("admins")
+      .select("*")
+      .order("created_at", { ascending: true });
+    if (error) {
+      setAdminMessage(
+        `管理者一覧の取得に失敗しました：${error.message}（supabase/phase6.sql を実行済みか確認してください）`
+      );
+      return;
+    }
+    setAdmins((data ?? []) as AdminRow[]);
+  }
+
+  async function loadData() {
+    const { data: eventRows, error: eventsError } = await supabase
+      .from("events")
+      .select("*")
+      .order("start_at", { ascending: true });
+    if (eventsError) {
+      setLoadError(eventsError.message);
+      setIsDataLoading(false);
+      return;
+    }
+    setEvents((eventRows ?? []) as EventRow[]);
+
+    const { data: participationRows, error: partError } = await supabase
+      .from("participations")
+      .select("*")
+      .order("created_at", { ascending: true });
+    if (partError) {
+      setParticipationsError(partError.message);
+    } else {
+      setParticipations((participationRows ?? []) as ParticipationRow[]);
+    }
+
+    // 未回答者を数えるための「アプリが知っている会員全体」（手順34）。
+    // 組み立て方は lib/members.ts を参照（記録が一度もない人は含まれない）。
+    setUniverse(await fetchKnownMembers(supabase));
+
+    // シフトも取ってくる（手順21）
+    const { data: shiftRows, error: shiftError } = await supabase
+      .from("shifts")
+      .select("*")
+      .order("start_at", { ascending: true });
+    if (shiftError) {
+      setShiftsError(shiftError.message);
+    } else {
+      setShifts((shiftRows ?? []) as ShiftRow[]);
+    }
+    setIsDataLoading(false);
+  }
+
+  useEffect(() => {
+    (async () => {
+      const saved = localStorage.getItem("circle-manager-member");
+      let current: Member | null = null;
+      if (saved) {
+        try {
+          current = JSON.parse(saved) as Member;
+        } catch {
+          current = null;
+        }
+      }
+      setMember(current);
+      if (!current) {
+        setGate("no-member");
+        return;
+      }
+      const ids = await fetchAdminIds(supabase);
+      if (!isAdminId(current.id, ids)) {
+        setGate("not-admin");
+        return;
+      }
+      setGate("admin");
+      await loadAdmins();
+      await loadData();
+    })();
+  }, []);
+
+  async function handleAddAdmin(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const formData = new FormData(form);
+    const memberId = String(formData.get("admin_member_id") ?? "").trim();
+    const memberName = String(formData.get("admin_member_name") ?? "").trim();
+    if (!memberId) return;
+    setAdminMessage("");
+    setIsAddingAdmin(true);
+
+    const { error } = await supabase.from("admins").insert({
+      member_id: memberId,
+      member_name: memberName ? memberName : null,
+    });
+
+    if (error) {
+      setAdminMessage(
+        error.code === "23505"
+          ? `会員ID「${memberId}」はすでに管理者として登録されています。`
+          : `管理者の追加に失敗しました：${error.message}`
+      );
+      setIsAddingAdmin(false);
+      return;
+    }
+
+    form.reset();
+    setIsAddingAdmin(false);
+    await loadAdmins();
+  }
+
+  async function handleRemoveAdmin(row: AdminRow) {
+    const isSelf = member != null && row.member_id === member.id;
+    const label = row.member_name ?? row.member_id;
+    // 自分自身を外す場合は、このページを開けなくなることを強めに警告する
+    if (
+      !window.confirm(
+        isSelf
+          ? `自分自身（${label}）を管理者から外します。外すと、このページを開けなくなります。本当に外しますか？`
+          : `${label}を管理者から外しますか？`
+      )
+    ) {
+      return;
+    }
+    setAdminMessage("");
+
+    const { error } = await supabase
+      .from("admins")
+      .delete()
+      .eq("member_id", row.member_id);
+
+    if (error) {
+      setAdminMessage(`管理者の削除に失敗しました：${error.message}`);
+      return;
+    }
+
+    await loadAdmins();
+    const ids = await fetchAdminIds(supabase);
+    // 自分を外した場合は、その場で「管理者ではない」表示に切り替える
+    if (member && !isAdminId(member.id, ids)) {
+      setGate("not-admin");
+    }
+  }
+
+  if (gate === "loading") {
     return (
       <main className="mx-auto w-full max-w-3xl px-4 py-8">
-        <h1 className="text-2xl font-bold md:text-3xl">Supabase接続エラー</h1>
-        <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          {eventsError.message}
+        <h1 className="text-2xl font-bold md:text-3xl">管理者：参加者・シフト確認</h1>
+        <p className="mt-4 text-gray-600">読み込み中...</p>
+      </main>
+    );
+  }
+
+  if (gate === "no-member") {
+    return (
+      <main className="mx-auto w-full max-w-3xl px-4 py-8">
+        <h1 className="text-2xl font-bold md:text-3xl">管理者：参加者・シフト確認</h1>
+        <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          管理者ページはログインした管理者のみ閲覧できます。
+        </p>
+        <p className="mt-6">
+          <Link href="/login" className="text-blue-600 hover:underline">
+            ログインする
+          </Link>
         </p>
       </main>
     );
   }
 
-  const { data: participations, error: participationsError } = await supabase
-    .from("participations")
-    .select("*")
-    .order("created_at", { ascending: true });
+  if (gate === "not-admin") {
+    return (
+      <main className="mx-auto w-full max-w-3xl px-4 py-8">
+        <h1 className="text-2xl font-bold md:text-3xl">管理者：参加者・シフト確認</h1>
+        <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+          管理者のみ閲覧できます（ログイン中：{member?.name}）
+        </p>
+        <p className="mt-6">
+          <Link href="/" className="text-blue-600 hover:underline">
+            一覧に戻る
+          </Link>
+        </p>
+      </main>
+    );
+  }
 
   // イベントごとに、参加者をグループ分けする
   const byEvent = new Map<number, ParticipationRow[]>();
-  if (!participationsError) {
-    (participations as ParticipationRow[] | null)?.forEach((p) => {
-      const list = byEvent.get(p.event_id) ?? [];
-      list.push(p);
-      byEvent.set(p.event_id, list);
-    });
-  }
+  participations.forEach((p) => {
+    const list = byEvent.get(p.event_id) ?? [];
+    list.push(p);
+    byEvent.set(p.event_id, list);
+  });
 
-  // 未回答者を数えるための「アプリが知っている会員全体」（手順34）。
-  // 組み立て方は lib/members.ts を参照（記録が一度もない人は含まれない）。
-  const universe = await fetchKnownMembers(supabase);
-
-  // シフトも取ってきて、イベントごとにグループ分けする（手順21）
-  const { data: shifts, error: shiftsError } = await supabase
-    .from("shifts")
-    .select("*")
-    .order("start_at", { ascending: true });
-
+  // イベントごとに、シフトをグループ分けする
   const shiftsByEvent = new Map<number, ShiftRow[]>();
-  if (!shiftsError) {
-    (shifts as ShiftRow[] | null)?.forEach((s) => {
-      const list = shiftsByEvent.get(s.event_id) ?? [];
-      list.push(s);
-      shiftsByEvent.set(s.event_id, list);
-    });
-  }
+  shifts.forEach((s) => {
+    const list = shiftsByEvent.get(s.event_id) ?? [];
+    list.push(s);
+    shiftsByEvent.set(s.event_id, list);
+  });
 
   return (
     <main className="mx-auto w-full max-w-3xl px-4 py-8">
       <h1 className="text-2xl font-bold md:text-3xl">管理者：参加者・シフト確認</h1>
       <p className="mt-4 text-sm text-gray-600">
-        注意：このページは現在、開発段階のため誰でも閲覧できます（安全性を求めない方針のため）。運用を始めるときは、管理者だけが見られる仕組みに変えてください。
+        ログイン中：{member?.name}（管理者）
       </p>
+
+      <section className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+        <h2 className="text-lg font-semibold">管理者の管理</h2>
+        <p className="mt-2 text-sm text-gray-600">
+          管理者は、このページの閲覧のほか、他人のイベントの編集・削除と、他人の議事録の削除ができます。
+        </p>
+        {admins.length === 0 ? (
+          <p className="mt-3 text-sm text-gray-600">
+            管理者が登録されていません。
+          </p>
+        ) : (
+          <ul className="mt-3 space-y-2">
+            {admins.map((row) => (
+              <li
+                key={row.member_id}
+                className="flex flex-wrap items-center gap-3 rounded-lg border border-gray-100 bg-gray-50 px-3 py-2 text-sm"
+              >
+                <span className="font-medium text-gray-800">
+                  {row.member_name ?? row.member_id}
+                </span>
+                <span className="text-gray-500">会員ID：{row.member_id}</span>
+                {member != null && row.member_id === member.id && (
+                  <span className="rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700">
+                    自分
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleRemoveAdmin(row)}
+                  className="ml-auto rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700"
+                >
+                  削除
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form
+          onSubmit={handleAddAdmin}
+          className="mt-4 flex flex-wrap items-end gap-3"
+        >
+          <div>
+            <label
+              htmlFor="admin_member_id"
+              className="mb-1 block text-sm font-medium text-gray-700"
+            >
+              会員ID
+            </label>
+            <input
+              id="admin_member_id"
+              name="admin_member_id"
+              type="text"
+              required
+              className="rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="admin_member_name"
+              className="mb-1 block text-sm font-medium text-gray-700"
+            >
+              名前（任意）
+            </label>
+            <input
+              id="admin_member_name"
+              name="admin_member_name"
+              type="text"
+              className="rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-200"
+            />
+          </div>
+          <button
+            type="submit"
+            disabled={isAddingAdmin}
+            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            {isAddingAdmin ? "追加中..." : "管理者を追加"}
+          </button>
+        </form>
+        {adminMessage && (
+          <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {adminMessage}
+          </p>
+        )}
+      </section>
+
+      {loadError && (
+        <>
+          <h2 className="mt-8 text-lg font-semibold">Supabase接続エラー</h2>
+          <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {loadError}
+          </p>
+        </>
+      )}
       {participationsError && (
         <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          参加者一覧の取得に失敗しました：{participationsError.message}
+          参加者一覧の取得に失敗しました：{participationsError}
           （supabase/participations.sql を実行済みか確認してください）
         </p>
       )}
       {shiftsError && (
         <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          シフト一覧の取得に失敗しました：{shiftsError.message}
+          シフト一覧の取得に失敗しました：{shiftsError}
           （supabase/phase2.sql を実行済みか確認してください）
         </p>
       )}
 
-      <div className="mt-6 space-y-6">
-        {events.length === 0 ? (
-          <p className="text-gray-600">現在、登録されているイベントはありません。</p>
-        ) : (
-          events.map((event) => {
-            const list = byEvent.get(event.id as number) ?? [];
-            return (
-              <article
-                key={event.id}
-                className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm"
-              >
-                <h2 className="text-lg font-semibold">
-                  <Link
-                    href={`/events/${event.id}`}
-                    className="text-blue-600 hover:underline"
+      {isDataLoading ? (
+        <p className="mt-6 text-gray-600">読み込み中...</p>
+      ) : (
+        <div className="mt-6 space-y-6">
+          {!loadError &&
+            (events.length === 0 ? (
+              <p className="text-gray-600">現在、登録されているイベントはありません。</p>
+            ) : (
+              events.map((event) => {
+                const list = byEvent.get(event.id) ?? [];
+                return (
+                  <article
+                    key={event.id}
+                    className="rounded-xl border border-gray-200 bg-white p-5 shadow-sm"
                   >
-                    {event.title}
-                  </Link>
-                </h2>
-                <p className="mt-2 text-sm text-gray-600">
-                  開始：{formatDateTime(event.start_at)}
-                </p>
-                <p className="text-sm text-gray-600">
-                  終了：{formatDateTime(event.end_at)}
-                </p>
-                <p className="mt-3 font-semibold">参加者数：{list.length}人</p>
-                {list.length === 0 ? (
-                  <p className="mt-2 text-sm text-gray-600">
-                    まだ参加登録はありません。
-                  </p>
-                ) : (
-                  <div className="mt-3 overflow-x-auto">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-gray-50">
-                        <tr>
-                          <th className="px-3 py-2 font-medium text-gray-600">名前</th>
-                          <th className="px-3 py-2 font-medium text-gray-600">会員ID</th>
-                          <th className="px-3 py-2 font-medium text-gray-600">参加可能時間</th>
-                          <th className="px-3 py-2 font-medium text-gray-600">希望する役割</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {list.map((p) => (
-                          <tr key={p.id}>
-                            <td className="border-t border-gray-100 px-3 py-2">{p.member_name}</td>
-                            <td className="border-t border-gray-100 px-3 py-2">{p.member_id}</td>
-                            <td className="border-t border-gray-100 px-3 py-2">
-                              {formatTimeRange(p.available_start, p.available_end)}
-                            </td>
-                            <td className="border-t border-gray-100 px-3 py-2">
-                              {p.role ?? "未設定"}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
-                {(() => {
-                  const unanswered = unansweredMembers(
-                    universe,
-                    list.map((p) => p.member_id)
-                  );
-                  return (
-                    <>
-                      <p className="mt-4 font-semibold">
-                        未回答者（{unanswered.length}人）
+                    <h2 className="text-lg font-semibold">
+                      <Link
+                        href={`/events/${event.id}`}
+                        className="text-blue-600 hover:underline"
+                      >
+                        {event.title}
+                      </Link>
+                    </h2>
+                    <p className="mt-2 text-sm text-gray-600">
+                      開始：{formatDateTime(event.start_at)}
+                    </p>
+                    <p className="text-sm text-gray-600">
+                      終了：{formatDateTime(event.end_at)}
+                    </p>
+                    <p className="mt-3 font-semibold">参加者数：{list.length}人</p>
+                    {list.length === 0 ? (
+                      <p className="mt-2 text-sm text-gray-600">
+                        まだ参加登録はありません。
                       </p>
-                      {unanswered.length === 0 ? (
-                        <p className="mt-2 text-sm text-gray-600">
-                          全員回答済みです。
-                        </p>
-                      ) : (
-                        <p className="mt-2 text-sm text-gray-600">
-                          {unanswered.map((m) => m.name).join("、")}
-                        </p>
-                      )}
-                    </>
-                  );
-                })()}
-                {(() => {
-                  const shiftList = shiftsByEvent.get(event.id as number) ?? [];
-                  return (
-                    <>
-                      <p className="mt-4 font-semibold">
-                        シフト（{shiftList.length}件）
-                      </p>
-                      {shiftList.length === 0 ? (
-                        <p className="mt-2 text-sm text-gray-600">
-                          まだシフトはありません。
-                        </p>
-                      ) : (
-                        <ul className="mt-2 space-y-1 text-sm text-gray-600">
-                          {shiftList.map((s) => (
-                            <li key={s.id}>
-                              {s.role}：{formatTimeRange(s.start_at, s.end_at)}／担当：
-                              {s.member_name ?? "未定"}
-                              {s.status === "draft" ? "（AI案・下書き）" : ""}
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-                    </>
-                  );
-                })()}
-              </article>
-            );
-          })
-        )}
-      </div>
+                    ) : (
+                      <div className="mt-3 overflow-x-auto">
+                        <table className="w-full text-left text-sm">
+                          <thead className="bg-gray-50">
+                            <tr>
+                              <th className="px-3 py-2 font-medium text-gray-600">名前</th>
+                              <th className="px-3 py-2 font-medium text-gray-600">会員ID</th>
+                              <th className="px-3 py-2 font-medium text-gray-600">参加可能時間</th>
+                              <th className="px-3 py-2 font-medium text-gray-600">希望する役割</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {list.map((p) => (
+                              <tr key={p.id}>
+                                <td className="border-t border-gray-100 px-3 py-2">
+                                  <span className={gradeNameClass(p.member_grade)}>
+                                    {p.member_name}
+                                  </span>
+                                </td>
+                                {/* 会員IDの列は、この管理者ページ（管理者だけが
+                                    見られる場所）に限って残す（手順38） */}
+                                <td className="border-t border-gray-100 px-3 py-2">{p.member_id}</td>
+                                <td className="border-t border-gray-100 px-3 py-2">
+                                  {formatTimeRange(p.available_start, p.available_end)}
+                                </td>
+                                <td className="border-t border-gray-100 px-3 py-2">
+                                  {p.role ?? "未設定"}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                    {(() => {
+                      const unanswered = unansweredMembers(
+                        universe,
+                        list.map((p) => p.member_id)
+                      );
+                      return (
+                        <>
+                          <p className="mt-4 font-semibold">
+                            未回答者（{unanswered.length}人）
+                          </p>
+                          {unanswered.length === 0 ? (
+                            <p className="mt-2 text-sm text-gray-600">
+                              全員回答済みです。
+                            </p>
+                          ) : (
+                            <p className="mt-2 text-sm text-gray-600">
+                              {unanswered.map((m, i) => (
+                                <span key={m.id}>
+                                  {i > 0 && "、"}
+                                  <span className={gradeNameClass(m.grade)}>
+                                    {m.name}
+                                  </span>
+                                </span>
+                              ))}
+                            </p>
+                          )}
+                        </>
+                      );
+                    })()}
+                    {(() => {
+                      const shiftList = shiftsByEvent.get(event.id) ?? [];
+                      return (
+                        <>
+                          <p className="mt-4 font-semibold">
+                            シフト（{shiftList.length}件）
+                          </p>
+                          {shiftList.length === 0 ? (
+                            <p className="mt-2 text-sm text-gray-600">
+                              まだシフトはありません。
+                            </p>
+                          ) : (
+                            <ul className="mt-2 space-y-1 text-sm text-gray-600">
+                              {shiftList.map((s) => (
+                                <li key={s.id}>
+                                  {s.role}：{formatTimeRange(s.start_at, s.end_at)}／担当：
+                                  <span className={gradeNameClass(s.member_grade)}>
+                                    {s.member_name ?? "未定"}
+                                  </span>
+                                  {s.status === "draft" ? "（AI案・下書き）" : ""}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </>
+                      );
+                    })()}
+                  </article>
+                );
+              })
+            ))}
+        </div>
+      )}
 
       <p className="mt-8">
         <Link href="/" className="text-blue-600 hover:underline">

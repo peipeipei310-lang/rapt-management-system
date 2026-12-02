@@ -76,7 +76,10 @@ export default async function EventDetailPage({
         )}
       </dl>
 
-      <EventActions eventId={event.id} />
+      <EventActions
+        eventId={event.id}
+        createdByMemberId={event.created_by_member_id}
+      />
 
       <ParticipationSection eventId={event.id} />
 

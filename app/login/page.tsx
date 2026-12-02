@@ -17,10 +17,14 @@ export default function LoginPage() {
     const formData = new FormData(event.currentTarget);
     const memberId = formData.get("member_id");
     const name = formData.get("name");
+    // 回生（手順38）：1回生・2回生・3回生の3択。数字として保存する。
+    // 回生は、名前を回生ごとの色で表示したり、出席記録の表で
+    // 回生順に並べたりするために使う。
+    const grade = Number(formData.get("grade"));
 
     localStorage.setItem(
       "circle-manager-member",
-      JSON.stringify({ id: memberId, name: name })
+      JSON.stringify({ id: memberId, name: name, grade: grade })
     );
 
     router.push("/");
@@ -32,7 +36,7 @@ export default function LoginPage() {
       <div className="mx-auto max-w-md rounded-xl border border-gray-200 bg-white p-6 shadow-sm">
         <h1 className="text-2xl font-bold md:text-3xl">ログイン</h1>
         <p className="mt-4 text-sm text-gray-600">
-          会員IDと名前を入力してください。次回からは入力不要になります。
+          会員IDと名前と回生を入力してください。次回からは入力不要になります。
         </p>
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           <div>
@@ -58,6 +62,25 @@ export default function LoginPage() {
               required
               className={inputClass}
             />
+          </div>
+          <div>
+            <label htmlFor="grade" className={labelClass}>
+              回生
+            </label>
+            <select
+              id="grade"
+              name="grade"
+              required
+              defaultValue=""
+              className={inputClass}
+            >
+              <option value="" disabled>
+                選んでください
+              </option>
+              <option value="1">1回生</option>
+              <option value="2">2回生</option>
+              <option value="3">3回生</option>
+            </select>
           </div>
           <button
             type="submit"

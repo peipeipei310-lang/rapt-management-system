@@ -7,6 +7,7 @@ import {
   unansweredMembers,
   type KnownMember,
 } from "@/lib/members";
+import { gradeNameClass } from "@/lib/grade";
 
 // イベント詳細ページに置く「未回答者（主催側用）」の部品（手順34）。
 // 未回答者＝「アプリが知っている会員全体」から「このイベントに
@@ -69,7 +70,9 @@ export default function UnansweredMembers({ eventId }: { eventId: number }) {
                       key={m.id}
                       className="rounded-full bg-amber-50 px-3 py-1 text-sm text-amber-800"
                     >
-                      {m.name}（会員ID：{m.id}）
+                      {/* 名前は回生ごとの色で表示する（手順38）。
+                          他人の会員IDは表示しない（手順38のID非表示ルール）。 */}
+                      <span className={gradeNameClass(m.grade)}>{m.name}</span>
                     </li>
                   ))}
                 </ul>

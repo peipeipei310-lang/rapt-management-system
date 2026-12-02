@@ -6,11 +6,14 @@
 import { FormEvent, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { formatTimeRange } from "@/lib/datetime";
+import { gradeNameClass } from "@/lib/grade";
 import RoleField from "./RoleField";
 
 type Member = {
   id: string;
   name: string;
+  // 回生（手順38）。手順38より前にログインしたままの会員には無いので任意。
+  grade?: number;
 };
 
 type Participation = {
@@ -18,6 +21,8 @@ type Participation = {
   event_id: number;
   member_id: string;
   member_name: string;
+  // 回生（手順38）。phase7.sql 実行前の行には項目自体が無いので任意。
+  member_grade?: number | null;
   available_start: string | null;
   available_end: string | null;
   role: string | null;
@@ -114,6 +119,9 @@ export default function ParticipationSection({ eventId }: { eventId: number }) {
       event_id: eventId,
       member_id: memberId,
       member_name: memberName,
+      // 回生（手順38）：ログイン中の会員が持っている回生を一緒に記録する。
+      // 未ログイン（入力欄から登録）の場合は回生が無いので null（不明）。
+      member_grade: member ? (member.grade ?? null) : null,
       available_start: availableStart ? availableStart : null,
       available_end: availableEnd ? availableEnd : null,
       role: role ? role : null,
@@ -287,7 +295,12 @@ export default function ParticipationSection({ eventId }: { eventId: number }) {
               className="rounded-xl border border-gray-200 bg-gray-50 p-4"
             >
               <p className="font-semibold">
-                {p.member_name}（会員ID：{p.member_id}）
+                {/* 名前は回生ごとの色で表示する（手順38）。
+                    他人の会員IDは表示しない（手順38のID非表示ルール）。
+                    自分のIDは上の「参加者：」の行にだけ出る。 */}
+                <span className={gradeNameClass(p.member_grade)}>
+                  {p.member_name}
+                </span>
               </p>
               {member && p.member_id === member.id && editingId === p.id ? (
                 <form
