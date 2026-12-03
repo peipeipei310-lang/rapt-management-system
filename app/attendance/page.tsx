@@ -68,7 +68,7 @@ export default function AttendancePage() {
   const [member, setMember] = useState<Member | null>(null);
   // 管理者の会員IDの一覧（admins テーブルから読み取る）
   const [adminIds, setAdminIds] = useState<Set<string>>(new Set());
-  // アプリが知っている会員全体（未出席者の計算と出席記録表に使う）
+  // 登録されている会員全体（手順48。未出席者の計算と出席記録表に使う）
   const [universe, setUniverse] = useState<KnownMember[]>([]);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [attendances, setAttendances] = useState<Attendance[]>([]);
@@ -97,7 +97,15 @@ export default function AttendancePage() {
       .order("created_at", { ascending: true });
     setAttendances((attendanceData ?? []) as Attendance[]);
 
-    setUniverse(await fetchKnownMembers(supabase));
+    // 「全体」は members テーブル（登録されている会員全員）。
+    // 取得に失敗したら、記録ベースの組み立てには戻さず画面に表示する。
+    const universeResult = await fetchKnownMembers(supabase);
+    setUniverse(universeResult.members);
+    if (universeResult.error) {
+      setMessage(
+        `会員アカウント（members）の取得に失敗しました：${universeResult.error}（supabase/phase9.sql を実行済みか確認してください）`
+      );
+    }
   }
 
   useEffect(() => {
@@ -447,7 +455,7 @@ export default function AttendancePage() {
                       </h4>
                       {absent.length === 0 ? (
                         <p className="mt-2 text-sm text-red-700">
-                          未出席者はいません（記録のある全員が出席しています）。
+                          未出席者はいません（登録されている全員が出席しています）。
                         </p>
                       ) : (
                         <ul className="mt-2 flex flex-wrap gap-2">
@@ -511,7 +519,7 @@ export default function AttendancePage() {
             <p className="mt-3 text-sm text-gray-600">まだ会がありません。</p>
           ) : recordMembers.length === 0 ? (
             <p className="mt-3 text-sm text-gray-600">
-              まだ記録のある会員がいません。
+              まだ登録されている会員がいません。
             </p>
           ) : (
             <div className="mt-4 overflow-x-auto">

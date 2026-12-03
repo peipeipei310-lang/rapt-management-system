@@ -10,8 +10,9 @@ import {
 import { gradeNameClass } from "@/lib/grade";
 
 // イベント詳細ページに置く「未回答者（主催側用）」の部品（手順34）。
-// 未回答者＝「アプリが知っている会員全体」から「このイベントに
-// 参加登録した人」を引いた残り。全体の組み立て方は lib/members.ts を参照。
+// 未回答者＝「登録されている会員全体」から「このイベントに
+// 参加登録した人」を引いた残り。全体の組み立て方は lib/members.ts を参照
+// （手順48で members テーブル基準になりました）。
 // 名前の一覧は最初は閉じていて、ボタンで開閉する（人数だけ先に見せる）。
 export default function UnansweredMembers({ eventId }: { eventId: number }) {
   const [unanswered, setUnanswered] = useState<KnownMember[] | null>(null);
@@ -20,7 +21,14 @@ export default function UnansweredMembers({ eventId }: { eventId: number }) {
 
   useEffect(() => {
     (async () => {
-      const universe = await fetchKnownMembers(supabase);
+      const universeResult = await fetchKnownMembers(supabase);
+      if (universeResult.error) {
+        setErrorMessage(
+          `会員アカウント（members）の取得に失敗しました：${universeResult.error}（supabase/phase9.sql を実行済みか確認してください）`
+        );
+        return;
+      }
+      const universe = universeResult.members;
       const { data, error } = await supabase
         .from("participations")
         .select("member_id")
@@ -81,7 +89,7 @@ export default function UnansweredMembers({ eventId }: { eventId: number }) {
           )}
           <p className="mt-3 text-xs text-gray-500">
             ※
-            この一覧は、参加登録・出席・イベント作成のどれかでアプリに記録が残っている人を「全体」として数えています。一度も記録がない人は、ここには現れません。
+            この一覧は、登録されている会員全員を「全体」として数えています。
           </p>
         </>
       )}

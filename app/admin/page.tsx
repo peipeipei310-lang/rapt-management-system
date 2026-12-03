@@ -93,6 +93,8 @@ export default function AdminPage() {
   const [participations, setParticipations] = useState<ParticipationRow[]>([]);
   const [shifts, setShifts] = useState<ShiftRow[]>([]);
   const [universe, setUniverse] = useState<KnownMember[]>([]);
+  // 会員全体（members）の取得に失敗したときの表示（手順48）
+  const [universeError, setUniverseError] = useState("");
   const [loadError, setLoadError] = useState("");
   const [participationsError, setParticipationsError] = useState("");
   const [shiftsError, setShiftsError] = useState("");
@@ -146,9 +148,16 @@ export default function AdminPage() {
       setParticipations((participationRows ?? []) as ParticipationRow[]);
     }
 
-    // 未回答者を数えるための「アプリが知っている会員全体」（手順34）。
-    // 組み立て方は lib/members.ts を参照（記録が一度もない人は含まれない）。
-    setUniverse(await fetchKnownMembers(supabase));
+    // 未回答者を数えるための「登録されている会員全体」（手順48）。
+    // 組み立て方は lib/members.ts を参照（土台は members テーブル）。
+    // 取得に失敗したら、記録ベースの組み立てには戻さず画面に表示する。
+    const universeResult = await fetchKnownMembers(supabase);
+    setUniverse(universeResult.members);
+    if (universeResult.error) {
+      setUniverseError(
+        `会員アカウント（members）の取得に失敗しました：${universeResult.error}（supabase/phase9.sql を実行済みか確認してください）`
+      );
+    }
 
     // 登録アカウント一覧（手順47）。組み立て方は lib/accounts.ts を参照
     // （土台は members テーブル。記録だけに残っている未登録のIDは
@@ -613,6 +622,11 @@ export default function AdminPage() {
         <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
           シフト一覧の取得に失敗しました：{shiftsError}
           （supabase/phase2.sql を実行済みか確認してください）
+        </p>
+      )}
+      {universeError && (
+        <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+          未回答者は正しく数えられません：{universeError}
         </p>
       )}
 
