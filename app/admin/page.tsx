@@ -15,6 +15,7 @@ import {
   deleteAccount,
   fetchAllAccounts,
   type Account,
+  type UnregisteredRecordId,
 } from "@/lib/accounts";
 
 type Member = {
@@ -96,8 +97,13 @@ export default function AdminPage() {
   const [participationsError, setParticipationsError] = useState("");
   const [shiftsError, setShiftsError] = useState("");
   const [isDataLoading, setIsDataLoading] = useState(true);
-  // 登録アカウント一覧（手順42。管理者のときだけ読み込む）
+  // 登録アカウント一覧（手順42・47。管理者のときだけ読み込む）
   const [accounts, setAccounts] = useState<Account[]>([]);
+  // 記録だけに残っている未登録のID（手順47。本体の一覧の下に別枠表示）
+  const [unregisteredIds, setUnregisteredIds] = useState<
+    UnregisteredRecordId[]
+  >([]);
+  const [accountsError, setAccountsError] = useState("");
   const [accountMessage, setAccountMessage] = useState("");
   const [accountError, setAccountError] = useState("");
   const [deletingAccountId, setDeletingAccountId] = useState<string | null>(
@@ -144,9 +150,17 @@ export default function AdminPage() {
     // 組み立て方は lib/members.ts を参照（記録が一度もない人は含まれない）。
     setUniverse(await fetchKnownMembers(supabase));
 
-    // 登録アカウント一覧（手順42）。組み立て方は lib/accounts.ts を参照
-    // （手順34の「全体」より広く、シフト担当者や議事録の作成者も含む）。
-    setAccounts(await fetchAllAccounts(supabase));
+    // 登録アカウント一覧（手順47）。組み立て方は lib/accounts.ts を参照
+    // （土台は members テーブル。記録だけに残っている未登録のIDは
+    //  別枠で受け取る）。
+    const accountsResult = await fetchAllAccounts(supabase);
+    setAccounts(accountsResult.accounts);
+    setUnregisteredIds(accountsResult.unregisteredIds);
+    if (accountsResult.membersError) {
+      setAccountsError(
+        `会員アカウント（members）の取得に失敗しました：${accountsResult.membersError}（supabase/phase9.sql を実行済みか確認してください）`
+      );
+    }
 
     // シフトも取ってくる（手順21）
     const { data: shiftRows, error: shiftError } = await supabase
@@ -445,8 +459,14 @@ export default function AdminPage() {
       <section className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
         <h2 className="text-lg font-semibold">登録アカウント一覧（管理者用）</h2>
         <p className="mt-2 text-sm text-gray-600">
-          このアプリには会員テーブルがないため、参加登録・出席・シフト・作成者などの記録に残っている会員IDを集めて一覧にしています。一度も記録を残していない人は表示されません。シフトに名前の手入力だけで入った人（会員IDがない担当者）は、アカウントではないので表示されません。
+          この一覧は、会員アカウント（members
+          テーブル）に登録されている全員です。名前と回生は登録された内容を表示し、参加登録数と出席数は記録から数えています。記録が1件もない人も表示されます。名前や回生の変更は、本人がヘッダーのログイン中表示から行います。シフトに名前の手入力だけで入った人（会員IDがない担当者）は、アカウントではないので表示されません。
         </p>
+        {accountsError && (
+          <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {accountsError}
+          </p>
+        )}
         {accounts.length === 0 ? (
           <p className="mt-3 text-sm text-gray-600">
             登録アカウントはありません。
@@ -521,6 +541,46 @@ export default function AdminPage() {
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+        {unregisteredIds.length > 0 && (
+          <div className="mt-5 border-t border-gray-100 pt-4">
+            <h3 className="text-sm font-semibold">
+              記録だけに残っている未登録のID
+            </h3>
+            <p className="mt-1 text-sm text-gray-600">
+              次の会員IDは、記録には残っていますが、会員アカウント（members）には登録されていません（手順46の自動取り込みから漏れたものなど）。アカウントではないので、削除ボタンはありません。本人が同じ会員IDでアカウント登録をすれば、そのまま正式なアカウントになり、過去の記録ともつながります。
+            </p>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-gray-50">
+                  <tr>
+                    <th className="px-3 py-2 font-medium text-gray-600">会員ID</th>
+                    <th className="px-3 py-2 font-medium text-gray-600">
+                      名前（記録上のもの）
+                    </th>
+                    <th className="px-3 py-2 font-medium text-gray-600">
+                      現れた記録
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {unregisteredIds.map((entry) => (
+                    <tr key={entry.id}>
+                      <td className="border-t border-gray-100 px-3 py-2">
+                        {entry.id}
+                      </td>
+                      <td className="border-t border-gray-100 px-3 py-2">
+                        {entry.name ?? "（名前の記録なし）"}
+                      </td>
+                      <td className="border-t border-gray-100 px-3 py-2">
+                        {entry.sources.join("、")}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         )}
         {accountMessage && (
