@@ -17,6 +17,11 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "circle-manager",
   description: "サークル会員向けのイベント・シフト管理アプリ",
+  // iPhone（Safari）がホーム画面に追加するときの名前（手順43）。
+  // タブのタイトル（title）は今回の対象外なので変更していない。
+  appleWebApp: {
+    title: "RAPT管理システム",
+  },
 };
 
 // ナビゲーションのリンク1つ分の見た目（全リンク共通）
