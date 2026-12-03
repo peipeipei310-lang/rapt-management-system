@@ -10,7 +10,12 @@ import {
   type KnownMember,
 } from "@/lib/members";
 import { fetchAdminIds, isAdminId } from "@/lib/admin";
-import { gradeNameClass } from "@/lib/grade";
+import { gradeLabel, gradeNameClass } from "@/lib/grade";
+import {
+  deleteAccount,
+  fetchAllAccounts,
+  type Account,
+} from "@/lib/accounts";
 
 type Member = {
   id: string;
@@ -91,6 +96,13 @@ export default function AdminPage() {
   const [participationsError, setParticipationsError] = useState("");
   const [shiftsError, setShiftsError] = useState("");
   const [isDataLoading, setIsDataLoading] = useState(true);
+  // 登録アカウント一覧（手順42。管理者のときだけ読み込む）
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accountMessage, setAccountMessage] = useState("");
+  const [accountError, setAccountError] = useState("");
+  const [deletingAccountId, setDeletingAccountId] = useState<string | null>(
+    null
+  );
 
   async function loadAdmins() {
     const { data, error } = await supabase
@@ -131,6 +143,10 @@ export default function AdminPage() {
     // 未回答者を数えるための「アプリが知っている会員全体」（手順34）。
     // 組み立て方は lib/members.ts を参照（記録が一度もない人は含まれない）。
     setUniverse(await fetchKnownMembers(supabase));
+
+    // 登録アカウント一覧（手順42）。組み立て方は lib/accounts.ts を参照
+    // （手順34の「全体」より広く、シフト担当者や議事録の作成者も含む）。
+    setAccounts(await fetchAllAccounts(supabase));
 
     // シフトも取ってくる（手順21）
     const { data: shiftRows, error: shiftError } = await supabase
@@ -233,6 +249,48 @@ export default function AdminPage() {
     if (member && !isAdminId(member.id, ids)) {
       setGate("not-admin");
     }
+  }
+
+  // アカウントの削除（手順42）。実際の処理は lib/accounts.ts の
+  // deleteAccount が段階ごとに行い、途中で失敗したら「どの段階で
+  // 失敗したか」を返す。ここでは確認ダイアログと結果表示だけを行う。
+  // 自分自身のアカウントは、確認以前にここではじく（ボタンも出さない）。
+  async function handleDeleteAccount(account: Account) {
+    if (member != null && account.id === member.id) {
+      return;
+    }
+    if (
+      !window.confirm(
+        `アカウント「${account.name}（会員ID：${account.id}）」を削除します。\n\n` +
+          `・参加登録と出席記録は削除されます\n` +
+          `・シフトは担当者が「未定」に戻ります（シフト自体は残ります）\n` +
+          `・この人が作成したイベント・議事録・出席の会は「作成者なし」になります\n` +
+          `・管理者の場合は、管理者権限も外れます\n\n` +
+          `この操作は元に戻せません。本当に削除しますか？`
+      )
+    ) {
+      return;
+    }
+    setAccountMessage("");
+    setAccountError("");
+    setDeletingAccountId(account.id);
+
+    const result = await deleteAccount(supabase, account.id);
+
+    setDeletingAccountId(null);
+    if (!result.ok) {
+      setAccountError(
+        `アカウントの削除に失敗しました：「${result.step}」の段階でエラーが発生しました（${result.message}）。それより前の段階の処理は完了している場合があります。`
+      );
+      // 途中まで進んだ状態をそのまま見せるため、一覧は読み直す
+      await loadAdmins();
+      await loadData();
+      return;
+    }
+
+    setAccountMessage(`アカウント「${account.name}」を削除しました。`);
+    await loadAdmins();
+    await loadData();
   }
 
   if (gate === "loading") {
@@ -379,6 +437,99 @@ export default function AdminPage() {
         {adminMessage && (
           <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
             {adminMessage}
+          </p>
+        )}
+      </section>
+
+      <section className="mt-6 rounded-xl border border-gray-200 bg-white p-5 shadow-sm">
+        <h2 className="text-lg font-semibold">登録アカウント一覧（管理者用）</h2>
+        <p className="mt-2 text-sm text-gray-600">
+          このアプリには会員テーブルがないため、参加登録・出席・シフト・作成者などの記録に残っている会員IDを集めて一覧にしています。一度も記録を残していない人は表示されません。シフトに名前の手入力だけで入った人（会員IDがない担当者）は、アカウントではないので表示されません。
+        </p>
+        {accounts.length === 0 ? (
+          <p className="mt-3 text-sm text-gray-600">
+            登録アカウントはありません。
+          </p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-gray-50">
+                <tr>
+                  <th className="px-3 py-2 font-medium text-gray-600">名前</th>
+                  <th className="px-3 py-2 font-medium text-gray-600">会員ID</th>
+                  <th className="px-3 py-2 font-medium text-gray-600">回生</th>
+                  <th className="px-3 py-2 font-medium text-gray-600">参加登録数</th>
+                  <th className="px-3 py-2 font-medium text-gray-600">出席数</th>
+                  <th className="px-3 py-2 font-medium text-gray-600">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {accounts.map((account) => {
+                  const isSelf = member != null && account.id === member.id;
+                  return (
+                    <tr key={account.id}>
+                      <td className="border-t border-gray-100 px-3 py-2">
+                        <span className={gradeNameClass(account.grade)}>
+                          {account.name}
+                        </span>
+                        {account.isAdmin && (
+                          <span className="ml-2 rounded-full bg-purple-100 px-2 py-0.5 text-xs text-purple-700">
+                            管理者
+                          </span>
+                        )}
+                        {isSelf && (
+                          <span className="ml-2 rounded-full bg-blue-100 px-2 py-0.5 text-xs text-blue-700">
+                            自分
+                          </span>
+                        )}
+                      </td>
+                      {/* 会員IDの列は、この管理者ページ（管理者だけが
+                          見られる場所）に限って表示する（手順38） */}
+                      <td className="border-t border-gray-100 px-3 py-2">
+                        {account.id}
+                      </td>
+                      <td className="border-t border-gray-100 px-3 py-2">
+                        {gradeLabel(account.grade) || "不明"}
+                      </td>
+                      <td className="border-t border-gray-100 px-3 py-2">
+                        {account.participationCount}件
+                      </td>
+                      <td className="border-t border-gray-100 px-3 py-2">
+                        {account.attendanceCount}件
+                      </td>
+                      <td className="border-t border-gray-100 px-3 py-2">
+                        {isSelf ? (
+                          <span className="text-xs text-gray-500">
+                            自分自身は削除できません
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteAccount(account)}
+                            disabled={deletingAccountId === account.id}
+                            className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                          >
+                            {deletingAccountId === account.id
+                              ? "削除中..."
+                              : "削除"}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {accountMessage && (
+          <p className="mt-3 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700">
+            {accountMessage}
+          </p>
+        )}
+        {accountError && (
+          <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
+            {accountError}
           </p>
         )}
       </section>
