@@ -13,6 +13,7 @@ import {
   localInputToIso,
 } from "@/lib/datetime";
 import { gradeNameClass } from "@/lib/grade";
+import { buildSegments, coversSegment, segmentKey } from "@/lib/segments";
 import RoleField from "./RoleField";
 import ShiftGridEditor from "./ShiftGridEditor";
 
@@ -453,20 +454,25 @@ export default function ShiftsSection({
       gridRoles.push(s.role);
     }
   }
-  // 行（時間帯）：(開始, 終了) の組を開始順に並べる。
-  // shifts は開始順に読み込まれているので、現れた順に集めれば開始順になる。
-  const gridRows: { key: string; start_at: string; end_at: string }[] = [];
-  for (const s of shifts) {
-    const key = `${s.start_at}|${s.end_at}`;
-    if (!gridRows.some((r) => r.key === key)) {
-      gridRows.push({ key, start_at: s.start_at, end_at: s.end_at });
-    }
-  }
+  // 行（時間帯）：手順41で「区間」方式に変更した。すべてのシフトの開始・
+  // 終了を境界として集め、境界から境界までを1行（区間）にする
+  // （lib/segments.ts）。10:00–11:00 のシフトと 10:30–11:30 のシフトが
+  // あれば、行は 10:00–10:30、10:30–11:00、11:00–11:30 の3行になり、
+  // 各シフトは自分が覆う区間すべてに姿を現す（時刻表のような見え方）。
+  // シフト同士が離れていると間に空白の区間ができるので、少なくとも
+  // 1件のシフトが覆う区間だけを行にする。
+  const gridSegments = buildSegments(
+    shifts.map((s) => ({ start: s.start_at, end: s.end_at }))
+  ).filter((seg) =>
+    shifts.some((s) =>
+      coversSegment({ start: s.start_at, end: s.end_at }, seg)
+    )
+  );
   // 行が複数の日にまたがる場合は、行の見出しに日付も付ける。
   const gridDayKeys = new Set<string>();
-  for (const r of gridRows) {
-    const sk = jstDayKey(r.start_at);
-    const ek = jstDayKey(r.end_at);
+  for (const seg of gridSegments) {
+    const sk = jstDayKey(seg.start);
+    const ek = jstDayKey(seg.end);
     if (sk) gridDayKeys.add(sk);
     if (ek) gridDayKeys.add(ek);
   }
@@ -650,19 +656,21 @@ export default function ShiftsSection({
                 </tr>
               </thead>
               <tbody>
-                {gridRows.map((row) => (
-                  <tr key={row.key}>
+                {gridSegments.map((seg) => (
+                  <tr key={segmentKey(seg)}>
                     <th className="whitespace-nowrap border-t border-gray-100 px-3 py-2 font-medium text-gray-600">
                       {gridSpansMultipleDays
-                        ? `${formatDate(row.start_at)} ${formatTime(row.start_at)}〜${formatTime(row.end_at)}`
-                        : `${formatTime(row.start_at)}〜${formatTime(row.end_at)}`}
+                        ? `${formatDate(seg.start)} ${formatTime(seg.start)}〜${formatTime(seg.end)}`
+                        : `${formatTime(seg.start)}〜${formatTime(seg.end)}`}
                     </th>
                     {gridRoles.map((role) => {
                       const cellShifts = shifts.filter(
                         (s) =>
-                          s.start_at === row.start_at &&
-                          s.end_at === row.end_at &&
-                          s.role === role
+                          s.role === role &&
+                          coversSegment(
+                            { start: s.start_at, end: s.end_at },
+                            seg
+                          )
                       );
                       const cellHasOwn = cellShifts.some(isOwnShift);
                       return (

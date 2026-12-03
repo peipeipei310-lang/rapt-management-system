@@ -13,11 +13,19 @@
 //
 // 時間枠は、この画面の中だけの状態です。シフトが1件も入っていない
 // 時間枠はデータベースに保存されません。セルに人を入れた時点で、
-// その時間枠の開始・終了を持つシフトとして保存されます。
+// その区間（下記）の開始・終了を持つシフトとして保存されます。
+//
+// 手順41：表の行は「時間枠そのもの」ではなく、時間枠と既存シフトの
+// 開始・終了を境界として切り分けた「区間」になりました
+// （lib/segments.ts）。10:00–11:00 のシフトと 10:30–11:30 のシフトが
+// あると、行は 10:00–10:30、10:30–11:00、11:00–11:30 の3行になり、
+// 長いシフトは自分が覆う区間すべてに表示されます。時間枠の削除は、
+// 行ごとではなく、操作欄の「時間枠」チップから行います。
 import { useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { formatDate, formatTime, localInputToIso } from "@/lib/datetime";
 import { compareGradeDesc, gradeNameClass } from "@/lib/grade";
+import { buildSegments, coversSegment, segmentKey } from "@/lib/segments";
 import type { Participation, Shift } from "./ShiftsSection";
 
 type Member = {
@@ -77,9 +85,9 @@ function sortSlots(slots: Slot[]): Slot[] {
   });
 }
 
-// 参加登録の「参加可能時間」が、その時間枠と重なるかどうか。
-// 参加可能時間が未入力の人は「重なる（条件に合う）」として扱う
-// （手順22の自動作成と同じ考え方）。
+// 参加登録の「参加可能時間」が、その範囲（時間枠・区間のどちらでも）と
+// 重なるかどうか。参加可能時間が未入力の人は「重なる（条件に合う）」
+// として扱う（手順22の自動作成と同じ考え方）。
 function overlapsSlot(p: Participation, slot: Slot): boolean {
   if (!p.available_start || !p.available_end) return true;
   const availStart = msOf(p.available_start);
@@ -119,9 +127,9 @@ export default function ShiftGridEditor({
   // 行を追加するための入力
   const [addStart, setAddStart] = useState<string>("");
   const [addEnd, setAddEnd] = useState<string>("");
-  // いま開いているセルの編集パネル（時間枠のキーと役割で覚える）
+  // いま開いているセルの編集パネル（区間のキーと役割で覚える）
   const [selectedCell, setSelectedCell] = useState<{
-    slotKey: string;
+    segmentKey: string;
     role: string;
   } | null>(null);
   const [message, setMessage] = useState("");
@@ -154,29 +162,44 @@ export default function ShiftGridEditor({
   }
   const effectiveSlots = sortSlots(slots ?? derivedSlots);
 
+  // 表の行（区間）：手順41。時間枠と既存シフトの両方の開始・終了を境界
+  // として集め、境界から境界までを1行にする（lib/segments.ts）。
+  // 行として出すのは、時間枠かシフトのどちらかに覆われている区間だけ
+  // （どちらにも覆われない空白の区間は出さない）。
+  const segments = buildSegments([
+    ...effectiveSlots,
+    ...shifts.map((s) => ({ start: s.start_at, end: s.end_at })),
+  ]).filter(
+    (seg) =>
+      effectiveSlots.some((slot) => coversSegment(slot, seg)) ||
+      shifts.some((s) =>
+        coversSegment({ start: s.start_at, end: s.end_at }, seg)
+      )
+  );
+
   // 行見出しに日付を付けるかどうか（複数の日にまたがる場合だけ付ける）
   const dayKeys = new Set<string>();
-  for (const slot of effectiveSlots) {
-    dayKeys.add(formatDate(slot.start));
-    dayKeys.add(formatDate(slot.end));
+  for (const seg of segments) {
+    dayKeys.add(formatDate(seg.start));
+    dayKeys.add(formatDate(seg.end));
   }
   const spansMultipleDays = dayKeys.size > 1;
 
-  function rowLabel(slot: Slot): string {
+  function rowLabel(range: Slot): string {
     return spansMultipleDays
-      ? `${formatDate(slot.start)} ${formatTime(slot.start)}〜${formatTime(slot.end)}`
-      : `${formatTime(slot.start)}〜${formatTime(slot.end)}`;
+      ? `${formatDate(range.start)} ${formatTime(range.start)}〜${formatTime(range.end)}`
+      : `${formatTime(range.start)}〜${formatTime(range.end)}`;
   }
 
-  // そのセル（時間枠×役割）に入っているシフトの一覧。
-  // 日時は文字列の形が保存方法で少し違うことがあるので、文字列の一致
-  // ではなく「時刻（ミリ秒）」で比べる。
-  function cellShiftsOf(slot: Slot, role: string): Shift[] {
+  // そのセル（区間×役割）に入っているシフトの一覧。
+  // 手順41からは「区間と開始・終了が一致するシフト」ではなく、
+  // 「区間をまるごと覆うシフト」を集める。区間より長いシフトは、
+  // 覆う区間すべてのセルに現れる。
+  function cellShiftsOf(segment: Slot, role: string): Shift[] {
     return shifts.filter(
       (s) =>
-        msOf(s.start_at) === msOf(slot.start) &&
-        msOf(s.end_at) === msOf(slot.end) &&
-        s.role === role
+        s.role === role &&
+        coversSegment({ start: s.start_at, end: s.end_at }, segment)
     );
   }
 
@@ -251,13 +274,13 @@ export default function ShiftGridEditor({
     setAddEnd("");
   }
 
-  // 時間枠の行を消す。この画面の行一覧から消えるだけで、その時間帯の
-  // シフト自体は消えない（シフトは一覧表示で確認・削除できる）。
+  // 時間枠を消す（「時間枠」チップの × から呼ばれる）。この画面の
+  // 時間枠の一覧から消えるだけで、その時間帯のシフト自体は消えない
+  // （シフトは一覧表示で確認・削除できる）。時間枠が変わると区間の
+  // 切り分けも変わるので、開いている編集パネルは閉じる。
   function handleRemoveSlot(slot: Slot) {
     setSlots(effectiveSlots.filter((x) => slotKeyOf(x) !== slotKeyOf(slot)));
-    if (selectedCell && selectedCell.slotKey === slotKeyOf(slot)) {
-      setSelectedCell(null);
-    }
+    setSelectedCell(null);
   }
 
   // セルから担当者を1人外す（シフトの行そのものを削除する）。
@@ -333,18 +356,20 @@ export default function ShiftGridEditor({
     return ok;
   }
 
-  // 「この時間枠でAI案を作成」：自分で決めた時間枠と役割の表のうち、
-  // まだ誰も入っていないセルだけを対象に、決まったルールで下書きを置く。
-  // 外部のAI（LLM）は使っていない（このアプリの「AI案」の約束どおり）。
+  // 「この時間枠でAI案を作成」：自分で決めた時間枠に覆われている区間の
+  // うち、まだ誰も入っていないセルだけを対象に、決まったルールで
+  // 下書きを置く。外部のAI（LLM）は使っていない（このアプリの「AI案」
+  // の約束どおり）。
   // ルール：
-  //   - 時間枠の上から順に、役割の左から順にセルを見る
-  //   - 既にシフトがあるセル（下書き・確定のどちらでも）は飛ばす
-  //   - 候補は「参加可能時間がその時間枠と重なる人」。参加可能時間が
+  //   - 区間の上から順に、役割の左から順にセルを見る
+  //   - 既にシフトが覆っているセル（下書き・確定のどちらでも）は飛ばす
+  //   - 候補は「参加可能時間がその区間と重なる人」。参加可能時間が
   //     未入力の人は重なるものとして扱う
-  //   - その時間帯と重なる別のシフトに既に入っている人は候補から外す
+  //   - その区間と重なる別のシフトに既に入っている人は候補から外す
   //     （同じ時間に2か所へは入らない）
   //   - 候補の中では「その役割を希望した人」を優先し、次に回生が
   //     大きい順、同じ回生では名前順で、最初に残った1人を置く
+  //   - 下書きは、その区間ぴったりの開始・終了で作る
   async function handleAiFill() {
     setMessage("");
     if (effectiveSlots.length === 0) {
@@ -377,30 +402,35 @@ export default function ShiftGridEditor({
       status: string;
     }[] = [];
 
-    for (const slot of effectiveSlots) {
+    // AI案の対象は「時間枠に覆われている区間」だけ（シフトだけが作った
+    // 区間には置かない）。
+    const fillableSegments = segments.filter((seg) =>
+      effectiveSlots.some((slot) => coversSegment(slot, seg))
+    );
+
+    for (const seg of fillableSegments) {
       for (const role of columns) {
-        // 既にシフトがあるセルは飛ばす
+        // 既にシフトが覆っているセルは飛ばす
         const cellFilled = occupied.some(
           (s) =>
-            msOf(s.start_at) === msOf(slot.start) &&
-            msOf(s.end_at) === msOf(slot.end) &&
-            s.role === role
+            s.role === role &&
+            coversSegment({ start: s.start_at, end: s.end_at }, seg)
         );
         if (cellFilled) continue;
 
-        // その時間帯と重なるシフトに入っている人は候補から外す
+        // その区間と重なるシフトに入っている人は候補から外す
         const busyMemberIds = new Set(
           occupied
             .filter(
               (s) =>
                 s.member_id != null &&
-                msOf(s.start_at) < msOf(slot.end) &&
-                msOf(slot.start) < msOf(s.end_at)
+                msOf(s.start_at) < msOf(seg.end) &&
+                msOf(seg.start) < msOf(s.end_at)
             )
             .map((s) => s.member_id as string)
         );
         const candidates = participations.filter(
-          (p) => overlapsSlot(p, slot) && !busyMemberIds.has(p.member_id)
+          (p) => overlapsSlot(p, seg) && !busyMemberIds.has(p.member_id)
         );
         if (candidates.length === 0) continue;
 
@@ -418,8 +448,8 @@ export default function ShiftGridEditor({
         const draft = {
           event_id: eventId,
           role,
-          start_at: slot.start,
-          end_at: slot.end,
+          start_at: seg.start,
+          end_at: seg.end,
           member_id: picked.member_id,
           member_name: picked.member_name,
           member_grade: picked.member_grade ?? null,
@@ -462,16 +492,18 @@ export default function ShiftGridEditor({
     ? "mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
     : "mt-3 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700";
 
-  // いま開いているセルの情報（時間枠が消えていたらパネルは出さない）
-  const selectedSlot = selectedCell
-    ? (effectiveSlots.find((s) => slotKeyOf(s) === selectedCell.slotKey) ??
+  // いま開いているセルの情報（区間が消えていたらパネルは出さない）
+  const selectedSegment = selectedCell
+    ? (segments.find((s) => segmentKey(s) === selectedCell.segmentKey) ??
       null)
     : null;
 
   return (
     <div className="mt-3">
       <p className="text-sm text-gray-600">
-        まず時間枠（縦の行）を決めてから、セルをタップして担当者を入れます。シフトが入っていない時間枠は、この画面の中だけのもので、保存はされません（セルに人を入れた時点で、その時間のシフトとして保存されます）。時間枠の行を消しても、その時間帯のシフト自体は消えません。既存のシフトは、開始・終了が時間枠と一致するセルに表示されます。
+        まず時間枠を決めてから、セルをタップして担当者を入れます。表の行は、時間枠と既存シフトの開始・終了の境界で自動的に区切られます（区間）。たとえば 10:00–11:00 のシフトと 10:30–11:30
+        のシフトがあると、行は 10:00–10:30、10:30–11:00、11:00–11:30
+        の3行になり、長いシフトは自分が覆う区間すべてに表示されます。シフトが入っていない時間枠は、この画面の中だけのもので、保存はされません（セルに人を入れた時点で、その区間のシフトとして保存されます）。
       </p>
       {message && <p className={messageClass}>{message}</p>}
 
@@ -572,11 +604,42 @@ export default function ShiftGridEditor({
         </button>
       </div>
 
+      {effectiveSlots.length > 0 && (
+        <div className="mt-4">
+          <p className="text-sm font-medium text-gray-700">時間枠</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {effectiveSlots.map((slot) => (
+              <span
+                key={slotKeyOf(slot)}
+                className="inline-flex items-center gap-1 rounded-full border border-gray-300 bg-white px-3 py-1 text-xs text-gray-700"
+              >
+                {rowLabel(slot)}
+                {slots !== null && (
+                  <button
+                    type="button"
+                    onClick={() => handleRemoveSlot(slot)}
+                    aria-label={`${rowLabel(slot)} の時間枠を削除`}
+                    className="ml-1 text-sm font-bold leading-none text-red-600 hover:text-red-800"
+                  >
+                    ×
+                  </button>
+                )}
+              </span>
+            ))}
+          </div>
+          <p className="mt-2 text-xs text-gray-500">
+            {slots !== null
+              ? "× を押すと、その時間枠がこの画面の一覧から消えます（その時間帯のシフト自体は消えません）。表の行は、時間枠と既存シフトの境界で自動的に区切られます。"
+              : "いまの時間枠は、既存シフトから自動で組み立てたものです。「時間枠を作る」か「行を追加」をすると、自分で決めた時間枠になり、ここから消せるようになります。表の行は、時間枠と既存シフトの境界で自動的に区切られます。"}
+          </p>
+        </div>
+      )}
+
       {columns.length === 0 ? (
         <p className="mt-5 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600">
           役割の候補が登録されておらず、シフトもまだありません。先にイベントの編集で役割の候補を登録するか、一覧表示の「シフトを手動で作成」で役割のあるシフトを作ってください。
         </p>
-      ) : effectiveSlots.length === 0 ? (
+      ) : segments.length === 0 ? (
         <p className="mt-5 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600">
           まだ時間枠がありません。上の「時間枠を作る」か「行を追加」で、時間枠を決めてください。
         </p>
@@ -594,21 +657,20 @@ export default function ShiftGridEditor({
                     {role}
                   </th>
                 ))}
-                <th className="px-3 py-2 font-medium text-gray-600">行</th>
               </tr>
             </thead>
             <tbody>
-              {effectiveSlots.map((slot) => (
-                <tr key={slotKeyOf(slot)}>
+              {segments.map((seg) => (
+                <tr key={segmentKey(seg)}>
                   <th className="whitespace-nowrap border-t border-gray-100 px-3 py-2 font-medium text-gray-600">
-                    {rowLabel(slot)}
+                    {rowLabel(seg)}
                   </th>
                   {columns.map((role) => {
-                    const cell = cellShiftsOf(slot, role);
+                    const cell = cellShiftsOf(seg, role);
                     const cellHasOwn = cell.some(isOwnShift);
                     const isSelected =
                       selectedCell != null &&
-                      selectedCell.slotKey === slotKeyOf(slot) &&
+                      selectedCell.segmentKey === segmentKey(seg) &&
                       selectedCell.role === role;
                     return (
                       <td
@@ -624,7 +686,7 @@ export default function ShiftGridEditor({
                             setSelectedCell(
                               isSelected
                                 ? null
-                                : { slotKey: slotKeyOf(slot), role }
+                                : { segmentKey: segmentKey(seg), role }
                             )
                           }
                           className={`min-h-11 w-full rounded-lg border px-2 py-2 text-left align-top text-sm disabled:opacity-50 ${
@@ -655,15 +717,6 @@ export default function ShiftGridEditor({
                       </td>
                     );
                   })}
-                  <td className="border-t border-gray-100 px-3 py-2">
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveSlot(slot)}
-                      className={smallDangerButtonClass}
-                    >
-                      削除
-                    </button>
-                  </td>
                 </tr>
               ))}
             </tbody>
@@ -671,12 +724,12 @@ export default function ShiftGridEditor({
         </div>
       )}
 
-      {selectedCell && selectedSlot && (
+      {selectedCell && selectedSegment && (
         <CellEditorPanel
-          key={`${selectedCell.slotKey}|${selectedCell.role}`}
-          slot={selectedSlot}
+          key={`${selectedCell.segmentKey}|${selectedCell.role}`}
+          segment={selectedSegment}
           role={selectedCell.role}
-          cellShifts={cellShiftsOf(selectedSlot, selectedCell.role)}
+          cellShifts={cellShiftsOf(selectedSegment, selectedCell.role)}
           participations={participations}
           isWorking={isWorking}
           onRemoveShift={handleRemoveShift}
@@ -692,8 +745,12 @@ export default function ShiftGridEditor({
 // セル1つ分の編集パネル。表の下に直接出る（モーダルにはしない）。
 // 親から key を付け替えてもらうことで、別のセルを開いたときに
 // 選択中の人・名前入力が自動で初期化される。
+// 手順41：パネルが扱うのは「区間」。現在の担当者には、この区間を覆う
+// シフトが、そのシフト全体の時間範囲つきで並ぶ（区間より長いシフトは
+// 範囲全体が対象だと分かるように注記する）。ここで人を追加すると、
+// 区間ぴったりの開始・終了を持つ新しいシフトが作られる。
 function CellEditorPanel({
-  slot,
+  segment,
   role,
   cellShifts,
   participations,
@@ -703,18 +760,22 @@ function CellEditorPanel({
   onAddFreeName,
   onClose,
 }: {
-  slot: Slot;
+  segment: Slot;
   role: string;
   cellShifts: Shift[];
   participations: Participation[];
   isWorking: boolean;
   onRemoveShift: (shift: Shift) => Promise<void>;
   onAddPerson: (
-    slot: Slot,
+    segment: Slot,
     role: string,
     p: Participation
   ) => Promise<void>;
-  onAddFreeName: (slot: Slot, role: string, name: string) => Promise<boolean>;
+  onAddFreeName: (
+    segment: Slot,
+    role: string,
+    name: string
+  ) => Promise<boolean>;
   onClose: () => void;
 }) {
   const [selectedPersonId, setSelectedPersonId] = useState("");
@@ -729,10 +790,10 @@ function CellEditorPanel({
   const selectable = participations.filter(
     (p) => !assignedMemberIds.has(p.member_id)
   );
-  // 「参加条件に合う人」＝参加可能時間がこの時間枠と重なる人。
+  // 「参加条件に合う人」＝参加可能時間がこの区間と重なる人。
   // 参加可能時間が未入力の人もここに入る（その旨は下に注記する）。
   const fitting = selectable
-    .filter((p) => overlapsSlot(p, slot))
+    .filter((p) => overlapsSlot(p, segment))
     .sort((a, b) =>
       compareGradeDesc(
         { grade: a.member_grade ?? null, name: a.member_name },
@@ -740,7 +801,7 @@ function CellEditorPanel({
       )
     );
   const others = selectable
-    .filter((p) => !overlapsSlot(p, slot))
+    .filter((p) => !overlapsSlot(p, segment))
     .sort((a, b) =>
       compareGradeDesc(
         { grade: a.member_grade ?? null, name: a.member_name },
@@ -759,12 +820,12 @@ function CellEditorPanel({
   async function handleAddSelected() {
     const p = participations.find((x) => x.member_id === selectedPersonId);
     if (!p) return;
-    await onAddPerson(slot, role, p);
+    await onAddPerson(segment, role, p);
     setSelectedPersonId("");
   }
 
   async function handleAddFree() {
-    const ok = await onAddFreeName(slot, role, freeName);
+    const ok = await onAddFreeName(segment, role, freeName);
     if (ok) {
       setFreeName("");
     }
@@ -774,7 +835,7 @@ function CellEditorPanel({
     <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 p-4">
       <div className="flex items-start justify-between gap-3">
         <h4 className="text-base font-semibold">
-          {formatTime(slot.start)}〜{formatTime(slot.end)} ／ {role}
+          {formatTime(segment.start)}〜{formatTime(segment.end)} ／ {role}
         </h4>
         <button
           type="button"
@@ -792,29 +853,46 @@ function CellEditorPanel({
         </p>
       ) : (
         <ul className="mt-2 space-y-2">
-          {cellShifts.map((s) => (
-            <li
-              key={s.id}
-              className="flex flex-wrap items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm"
-            >
-              <span className={gradeNameClass(s.member_grade)}>
-                {s.member_name ?? "未定"}
-              </span>
-              {s.status === "draft" && (
-                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
-                  AI案（下書き）
-                </span>
-              )}
-              <button
-                type="button"
-                disabled={isWorking}
-                onClick={() => onRemoveShift(s)}
-                className={`${smallDangerButtonClass} ml-auto`}
+          {cellShifts.map((s) => {
+            // そのシフトが、この区間より広い範囲を持っているかどうか。
+            // 広い場合は「範囲全体が対象」であることを明示する（手順41）。
+            const widerThanSegment =
+              msOf(s.start_at) !== msOf(segment.start) ||
+              msOf(s.end_at) !== msOf(segment.end);
+            return (
+              <li
+                key={s.id}
+                className="flex flex-wrap items-center gap-2 rounded-lg bg-white px-3 py-2 text-sm"
               >
-                削除
-              </button>
-            </li>
-          ))}
+                <span className="text-gray-500">
+                  {formatTime(s.start_at)}〜{formatTime(s.end_at)}
+                </span>
+                <span className={gradeNameClass(s.member_grade)}>
+                  {s.member_name ?? "未定"}
+                </span>
+                {s.status === "draft" && (
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                    AI案（下書き）
+                  </span>
+                )}
+                <button
+                  type="button"
+                  disabled={isWorking}
+                  onClick={() => onRemoveShift(s)}
+                  className={`${smallDangerButtonClass} ml-auto`}
+                >
+                  削除
+                </button>
+                {widerThanSegment && (
+                  <p className="w-full text-xs text-gray-500">
+                    このシフトは {formatTime(s.start_at)}〜
+                    {formatTime(s.end_at)}{" "}
+                    の範囲全体が対象です（削除すると、この範囲全体のシフトが消えます）。
+                  </p>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
 
