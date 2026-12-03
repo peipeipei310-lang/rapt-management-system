@@ -115,6 +115,16 @@ export default function ParticipationSection({ eventId }: { eventId: number }) {
     const availableEnd = formData.get("available_end");
     const role = formData.get("role");
 
+    // 参加可能時間は開始・終了の両方が必須（手順45）。
+    // 片方だけだと「その時間帯だけ可能」なのか「未設定（全時間可能）」なのか
+    // 区別が付かなくなるため、どちらか一方でも空なら登録しない。
+    // 入力欄の required だけに頼らず、ここでも必ず確認する。
+    if (!availableStart || !availableEnd) {
+      setMessage("参加可能時間は開始と終了の両方を入力してください");
+      setIsSubmitting(false);
+      return;
+    }
+
     const { error } = await supabase.from("participations").insert({
       event_id: eventId,
       member_id: memberId,
@@ -122,8 +132,9 @@ export default function ParticipationSection({ eventId }: { eventId: number }) {
       // 回生（手順38）：ログイン中の会員が持っている回生を一緒に記録する。
       // 未ログイン（入力欄から登録）の場合は回生が無いので null（不明）。
       member_grade: member ? (member.grade ?? null) : null,
-      // datetime-local の文字列は東京の時刻として解釈し、ISO 文字列（UTC）で保存する。
-      // 空欄は localInputToIso が null を返すため、そのまま「未設定」になる（手順40）。
+      // datetime-local の文字列は東京の時刻として解釈し、ISO 文字列（UTC）で保存する（手順40）。
+      // 開始・終了の両方が入っていることは上のチェックで確認済み（手順45）なので、
+      // ここに空欄が来ることはない。
       available_start: localInputToIso(availableStart as string | null),
       available_end: localInputToIso(availableEnd as string | null),
       role: role ? role : null,
@@ -157,6 +168,13 @@ export default function ParticipationSection({ eventId }: { eventId: number }) {
     const availableStart = formData.get("available_start");
     const availableEnd = formData.get("available_end");
     const role = formData.get("role");
+
+    // 登録時と同じく、参加可能時間は開始・終了の両方が必須（手順45）。
+    // 片方を空にした変更は保存しない（保存済みの値はそのまま残る）。
+    if (!availableStart || !availableEnd) {
+      setMessage("参加可能時間は開始と終了の両方を入力してください");
+      return;
+    }
 
     const { error } = await supabase
       .from("participations")
@@ -194,8 +212,11 @@ export default function ParticipationSection({ eventId }: { eventId: number }) {
 
   // メッセージの見た目：失敗・注意の文は赤、成功の文は緑の箱で出す
   // （文そのものは変えず、表示の色だけを文面から振り分けている）
+  // 手順45の「両方を入力してください」も注意の文なので、赤に入るよう語句を足した。
   const isNoticeMessage =
-    message.includes("失敗") || message.includes("すでに");
+    message.includes("失敗") ||
+    message.includes("すでに") ||
+    message.includes("入力してください");
   const messageClass = isNoticeMessage
     ? "rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
     : "rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700";
@@ -245,6 +266,7 @@ export default function ParticipationSection({ eventId }: { eventId: number }) {
             id="available_start"
             name="available_start"
             type="datetime-local"
+            required
             className={inputClass}
           />
         </div>
@@ -256,6 +278,7 @@ export default function ParticipationSection({ eventId }: { eventId: number }) {
             id="available_end"
             name="available_end"
             type="datetime-local"
+            required
             className={inputClass}
           />
         </div>
@@ -321,6 +344,7 @@ export default function ParticipationSection({ eventId }: { eventId: number }) {
                       id={`edit_available_start_${p.id}`}
                       name="available_start"
                       type="datetime-local"
+                      required
                       defaultValue={toDatetimeLocal(p.available_start)}
                       className={inputClass}
                     />
@@ -336,6 +360,7 @@ export default function ParticipationSection({ eventId }: { eventId: number }) {
                       id={`edit_available_end_${p.id}`}
                       name="available_end"
                       type="datetime-local"
+                      required
                       defaultValue={toDatetimeLocal(p.available_end)}
                       className={inputClass}
                     />
