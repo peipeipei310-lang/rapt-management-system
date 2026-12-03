@@ -60,6 +60,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/minutes" className={navLinkClass}>
                 議事録
               </Link>
+              <Link href="/notes" className={navLinkClass}>
+                作業ノート
+              </Link>
               <Link href="/admin" className={navLinkClass}>
                 管理者
               </Link>
